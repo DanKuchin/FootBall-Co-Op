@@ -12,6 +12,10 @@ export interface PlayerDef {
   pace: number;
   /** Seconds this player takes to act on a new instruction. */
   reaction: number;
+  /** 0..1: how often he wins a high ball. Defaults to 0.5. */
+  aerial?: number;
+  /** 0..1: how well he organises the back line around him. Defaults to 0.3. */
+  organisation?: number;
   captain?: boolean;
 }
 
@@ -34,6 +38,8 @@ export interface PassageDef {
   durationSec: number;
   score: { home: number; away: number };
   startingPossession: TeamId;
+  /** Who has the ball when the passage opens. Defaults to a central midfielder. */
+  startingOwner?: 'midfield' | 'keeper';
   home: TeamDef;
   away: TeamDef;
 }
@@ -69,6 +75,12 @@ export interface BallState {
   startTick: number;
   arriveTick: number;
   lofted: boolean;
+  /** The pass in flight was played in behind the defence. */
+  through: boolean;
+  /** The ball in flight is a cross into the penalty area. */
+  cross: boolean;
+  /** The header for this lofted ball has already been contested. */
+  aerialDone: boolean;
   shot: ShotOutcome | null;
   /** This player cannot collect the ball before noTouchUntilTick (he just released it). */
   noTouchIdx: number;
@@ -103,6 +115,10 @@ export interface MatchState {
   pressers: [number, number];
   decisionAtTick: number;
   restart: RestartState | null;
+  /** How far the side in possession has got: 0 = outside, 1 = final third, 2 = penalty area. */
+  zoneLevel: number;
+  /** The defending side does not react to a ball in behind before this tick. */
+  reactFromTick: number;
   /** Ids of instructions already applied; applying one twice is a no-op. */
   appliedInstructionIds: string[];
 }
@@ -110,8 +126,11 @@ export interface MatchState {
 export type TurnoverCause = 'interception' | 'tackle' | 'loose' | 'save' | 'restart';
 
 export type SimEvent =
-  | { type: 'pass'; tick: number; from: number; to: number; through: boolean }
-  | { type: 'shot'; tick: number; by: number; outcome: ShotOutcome }
+  | { type: 'pass'; tick: number; from: number; to: number; through: boolean; lofted: boolean; cross: boolean }
+  | { type: 'received'; tick: number; by: number; from: number; through: boolean }
+  | { type: 'aerial'; tick: number; won: number; lost: number }
+  | { type: 'entry'; tick: number; team: TeamId; zone: 'third' | 'box' }
+  | { type: 'shot'; tick: number; by: number; outcome: ShotOutcome; x: number; y: number; dist: number; xg: number; header: boolean }
   | { type: 'shotEnd'; tick: number; by: number; outcome: ShotOutcome }
   | { type: 'goal'; tick: number; team: TeamId; scorer: number }
   | { type: 'turnover'; tick: number; to: TeamId; by: number; via: TurnoverCause }

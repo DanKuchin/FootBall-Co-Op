@@ -8,6 +8,8 @@ export const TICKS_PER_SECOND = 20;
 export const MAX_MEMBERS = 4;
 export const MIN_VOTERS = 2;
 export const BALLOT_DURATION_MS = 30_000;
+/** Votes on transfers and promises get longer: people want to read the terms. */
+export const MEETING_BALLOT_DURATION_MS = 45_000;
 export const PROTOCOL_VERSION = 1;
 
 export type TeamId = 'home' | 'away';
@@ -16,19 +18,31 @@ export type MatchPhase = 'pre' | 'live' | 'finished';
 
 // ---------------------------------------------------------------- actions
 
-/** A change the board can put to a vote. The ballot shows `label` and `terms` verbatim. */
+/** A live tactical change the board can put to a vote. The ballot shows `label` and `terms` verbatim. */
 export interface ActionDef {
-  id: ActionId;
+  id: TacticId;
   label: string;
   terms: string;
   instruction: Instruction;
 }
 
-export type ActionId = 'line.drop' | 'line.push';
+export type TacticId = 'line.drop' | 'line.push';
+
+/**
+ * Everything that needs a formal vote. Selling the captain and signing a
+ * replacement are separate commitments on purpose.
+ */
+export type ActionId = TacticId | 'bid.accept' | 'firm.sign' | 'lead.sign' | 'promise.make' | 'meeting.close';
+
+export type RoleId = 'recruitment' | 'tactics' | 'development' | 'analysis';
+export const ROLE_IDS: RoleId[] = ['recruitment', 'tactics', 'development', 'analysis'];
+
+/** lobby: taking seats. meeting: before the deadline. aftermath: after it. Then the match and its review. */
+export type RoomPhase = 'lobby' | 'meeting' | 'aftermath' | 'matchday' | 'review';
 
 export type Instruction = { type: 'lineHeight'; team: TeamId; value: LineHeight };
 
-export const ACTIONS: Record<ActionId, ActionDef> = {
+export const ACTIONS: Record<TacticId, ActionDef> = {
   'line.drop': {
     id: 'line.drop',
     label: 'Drop defensive line',
@@ -89,6 +103,88 @@ export interface MemberView {
   connected: boolean;
   /** 0..3 in join order. Decides the member's colour and portrait everywhere. */
   seat: number;
+  /** Departments this member runs. One vote however many they hold. */
+  roles: RoleId[];
+}
+
+export interface RoleView {
+  id: RoleId;
+  title: string;
+  /** The first question this department should answer in the rescue. */
+  question: string;
+  holderId: string | null;
+}
+
+/** One piece of evidence on a department's desk. Only its holder sees it until it is shared. */
+export interface EvidenceCard {
+  id: string;
+  role: RoleId;
+  title: string;
+  lines: string[];
+  /** How much this rests on: shown so thin evidence reads as thin. */
+  basis: string;
+  /** A match clip the holder can put on the boardroom TV. */
+  clipId?: string;
+}
+
+export interface SharedCard {
+  card: EvidenceCard;
+  sharedById: string;
+}
+
+export interface DealView {
+  id: 'bid' | 'firm' | 'lead';
+  title: string;
+  lines: string[];
+  status: 'open' | 'done' | 'gone' | 'unknown';
+  statusText: string;
+  /** Seconds until it lapses, when it is on a clock. */
+  secondsLeft: number | null;
+}
+
+export interface FinanceView {
+  cashK: number;
+  wageBillK: number;
+  wageBudgetK: number;
+  ledger: Array<{ label: string; amountK: number }>;
+}
+
+/** Something a member could put to the board right now, and why not if not. */
+export interface ProposalView {
+  actionId: ActionId;
+  label: string;
+  terms: string;
+  available: boolean;
+  reason: string;
+}
+
+export interface DecisionView {
+  label: string;
+  passed: boolean;
+  /** Passed, but the deal was gone or unaffordable by the time the board committed. */
+  voided: boolean;
+  yes: number;
+  no: number;
+  proposer: string;
+  votes: Array<{ name: string; choice: VoteChoice }>;
+  when: string;
+}
+
+export interface LineupSlot {
+  position: string;
+  number: number;
+  name: string;
+  captain: boolean;
+  /** Why he is in the side, when the board's decisions put him there. */
+  note: string;
+}
+
+export interface ReviewView {
+  headline: string;
+  /** What the decisions led to, in order. */
+  consequences: string[];
+  /** The football numbers behind it. */
+  numbers: Array<{ label: string; ours: string; theirs: string }>;
 }
 
 /** A member pointing at a spot on the pitch for everyone to see. Not stored. */
@@ -115,7 +211,8 @@ export type LogKind = 'room' | 'vote' | 'tactic' | 'goal' | 'match';
 
 export interface LogEntry {
   seq: number;
-  clockSec: number;
+  /** Meeting time (mm:ss since the meeting opened) or match clock, already formatted. */
+  stamp: string;
   kind: LogKind;
   text: string;
 }
@@ -135,6 +232,25 @@ export interface ActiveInstructionView {
 
 export interface RoomView {
   code: string;
+  phase: RoomPhase;
+  /** The secretary's handover and the situation, for the lobby. */
+  handover: string[];
+  roles: RoleView[];
+  /** Seconds until the deadline (meeting) or until the meeting ends (aftermath). */
+  clockSecondsLeft: number | null;
+  deals: DealView[];
+  finance: FinanceView;
+  proposals: ProposalView[];
+  /** Evidence only this member can see. */
+  desk: EvidenceCard[];
+  /** Evidence someone has put in front of the whole board. */
+  table: SharedCard[];
+  lineup: LineupSlot[];
+  decisions: DecisionView[];
+  promises: string[];
+  /** A clip playing on the boardroom TV. */
+  tv: { title: string; byId: string } | null;
+  review: ReviewView | null;
   members: MemberView[];
   ballot: BallotView | null;
   /** The most recently resolved ballot, so everyone sees how it ended. */
@@ -207,6 +323,10 @@ export type ClientMessage =
   | { type: 'create_room'; name: string }
   | { type: 'join_room'; code: string; name: string }
   | { type: 'resume'; code: string; memberId: string; token: string }
+  | { type: 'claim_role'; role: RoleId }
+  | { type: 'open_meeting' }
+  | { type: 'share'; evidenceId: string }
+  | { type: 'play_clip'; clipId: string }
   | { type: 'kick_off' }
   | { type: 'restart_passage' }
   | { type: 'ping'; x: number; y: number }
@@ -231,6 +351,7 @@ export type ServerMessage =
       frame: MatchFrame;
     }
   | { type: 'room'; room: RoomView }
+  | { type: 'match'; match: MatchStatic; frame: MatchFrame }
   | { type: 'frame'; frame: MatchFrame }
   | { type: 'ping'; ping: PingView }
   | { type: 'callout'; callout: CalloutView }
@@ -252,4 +373,12 @@ export function normalizeRoomCode(raw: string): string {
 
 export function cleanName(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, 20);
+}
+
+/** Money in thousands of pounds, written the way a board would say it. */
+export function money(amountK: number): string {
+  const sign = amountK < 0 ? '-' : '';
+  const k = Math.abs(amountK);
+  if (k >= 1000) return `${sign}£${(k / 1000).toFixed(k % 1000 === 0 ? 0 : k % 100 === 0 ? 1 : 2)}m`;
+  return `${sign}£${k}k`;
 }

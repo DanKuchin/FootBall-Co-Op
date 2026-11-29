@@ -1,50 +1,75 @@
-// Headless tuning aid: run the test passage many times with a high and a deep
-// line and print what kind of football comes out.
-//   npm run sim:stats
+// Headless tuning aid. Plays the captain-decision passage many times for each
+// centre-back option and each line height, using the same seeds for every
+// variant so the comparison is like for like.
+//   npm run sim:stats [runs]
 import { readFileSync } from 'node:fs';
-import { applyInstruction, backLineX, createMatch, kickOff, step, type PassageDef } from '../src/index';
+import { applyInstruction, buildPassage, createMatch, kickOff, runPassage, step, type PassageDef, type SquadPlayer } from '../src/index';
 
-const def = JSON.parse(
-  readFileSync(new URL('../../scenario/passages/line-height-test.v1.json', import.meta.url), 'utf8'),
-) as PassageDef;
+const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
+const RUNS = Number(process.argv[2] ?? 150);
+const squad: SquadPlayer[] = [...sc.squad, sc.firm.player, sc.lead.player];
 
-const RUNS = Number(process.argv[2] ?? 40);
+function passageFor(cb: string): PassageDef {
+  const xi = sc.xi.map((id: string) => (id === sc.captainId ? cb : id));
+  return buildPassage({
+    id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi, xi,
+    captainId: cb === sc.captainId ? cb : sc.viceCaptainId, opponent: sc.opponent, passage: sc.passage,
+  });
+}
 
-for (const mode of ['high', 'deep'] as const) {
-  const via: Record<string, number> = {};
-  const t = { passes: 0, through: 0, turnovers: 0, shotsH: 0, shotsA: 0, goalsH: 0, goalsA: 0, line: 0, lineN: 0, possA: 0, ticks: 0 };
+const f = (n: number, d = 2) => (n / RUNS).toFixed(d).padStart(6);
+console.log(`Per ${sc.passage.durationSec / 60}-minute passage, average of ${RUNS} paired seeds. "Against" = what Castleton did to us.\n`);
+console.log('centre-back line  | headers won | behind att/comp | 3rd entries | box entries | shots (long) | xG against | xG for | line m');
+for (const cb of [sc.captainId, sc.firm.player.id, sc.lead.player.id, sc.successorId]) {
+  const def = passageFor(cb);
+  const slot = sc.xi.indexOf(sc.captainId);
+  for (const line of ['high', 'deep'] as const) {
+    const t = { won: 0, lost: 0, att: 0, comp: 0, third: 0, box: 0, shots: 0, long: 0, xga: 0, xgf: 0, line: 0 };
+    for (let r = 0; r < RUNS; r++) {
+      const { stats, homeLineX } = runPassage(def, { seed: sc.passage.seed + r * 7919, line });
+      const h = stats.headers[slot];
+      t.won += h?.won ?? 0;
+      t.lost += h?.lost ?? 0;
+      t.att += stats.away.throughAttempts;
+      t.comp += stats.away.throughCompleted;
+      t.third += stats.away.thirdEntries;
+      t.box += stats.away.boxEntries;
+      t.shots += stats.away.shots;
+      t.long += stats.away.longShots;
+      t.xga += stats.away.xg;
+      t.xgf += stats.home.xg;
+      t.line += homeLineX;
+    }
+    const pct = t.won + t.lost ? `${Math.round((t.won / (t.won + t.lost)) * 100)}%` : ' - ';
+    console.log(
+      `${cb.padEnd(9)} ${line.padEnd(5)} | ${pct.padStart(4)} of${f(t.won + t.lost, 1)} | ${f(t.att)}/${f(t.comp)} | ${f(t.third)}      | ${f(t.box)}      | ${f(t.shots)} (${f(t.long).trim()}) | ${f(t.xga, 3)}     | ${f(t.xgf, 3)} | ${f(t.line, 1)}`,
+    );
+  }
+}
+
+// How long does a friend wait to see a vote matter? Drop the line ten seconds
+// in and time the next moment Castleton threaten the space it was about.
+{
+  const def = passageFor(sc.captainId);
+  let total = 0;
+  let n = 0;
   for (let r = 0; r < RUNS; r++) {
-    const d = { ...def, seed: def.seed + r * 7919 };
+    const d = { ...def, seed: sc.passage.seed + r * 7919 };
     const s = createMatch(d);
     kickOff(s);
-    if (mode === 'deep') applyInstruction(d, s, { id: 'x', type: 'lineHeight', team: 'home', value: 'deep' });
+    let appliedAt = -1;
     while (s.phase === 'live') {
-      for (const e of step(d, s)) {
-        if (e.type === 'pass') {
-          t.passes++;
-          if (e.through) t.through++;
-        } else if (e.type === 'turnover') {
-          t.turnovers++;
-          via[e.via] = (via[e.via] ?? 0) + 1;
-        }
-        else if (e.type === 'shot') e.by < 11 ? t.shotsH++ : t.shotsA++;
-        else if (e.type === 'goal') e.team === 'home' ? t.goalsH++ : t.goalsA++;
+      if (s.tick === 200) {
+        applyInstruction(d, s, { id: 'x', type: 'lineHeight', team: 'home', value: 'deep' });
+        appliedAt = s.tick;
       }
-      t.ticks++;
-      if (s.possession === 'away') {
-        t.possA++;
-        if (s.ball.x > 40 && s.ball.x < 70) {
-          t.line += backLineX(d, s, 'home');
-          t.lineN++;
-        }
+      const hit = step(d, s).some((e) => appliedAt >= 0 && ((e.type === 'entry' && e.team === 'away') || (e.type === 'pass' && e.through && e.from >= 11)));
+      if (hit) {
+        total += (s.tick - appliedAt) / 20;
+        n++;
+        break;
       }
     }
   }
-  const per = (n: number) => (n / RUNS).toFixed(2);
-  console.log('   turnovers by cause', Object.fromEntries(Object.entries(via).map(([k, v]) => [k, +(v / RUNS).toFixed(1)])));
-  console.log(
-    `${mode.padEnd(5)} per 15 min: passes ${per(t.passes)}  through ${per(t.through)}  turnovers ${per(t.turnovers)}  ` +
-      `shots H/A ${per(t.shotsH)}/${per(t.shotsA)}  goals H/A ${per(t.goalsH)}/${per(t.goalsA)}  ` +
-      `away poss ${((t.possA / t.ticks) * 100).toFixed(0)}%  home back line (ball in midfield) ${(t.line / Math.max(1, t.lineN)).toFixed(1)} m`,
-  );
+  console.log(`\nAfter an instruction, the next Castleton attack that tests it comes ${(total / Math.max(1, n)).toFixed(1)} s later on average (${n}/${RUNS} runs had one).`);
 }

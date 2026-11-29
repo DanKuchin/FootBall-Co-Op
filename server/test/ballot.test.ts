@@ -3,7 +3,7 @@ import { BALLOT_DURATION_MS, passThreshold } from '@fc/shared';
 import { castVote, expireBallot, openBallot, tally } from '../src/ballot';
 
 const open = (eligible: string[]) =>
-  openBallot({ id: 'b1', actionId: 'line.drop', proposerId: eligible[0]!, eligible, nowMs: 1000, clockSec: 3600 });
+  openBallot({ id: 'b1', actionId: 'line.drop', label: 'Drop defensive line', terms: 'Defend deeper.', proposerId: eligible[0]!, eligible, nowMs: 1000, clockSec: 3600 });
 
 describe('ballot rules', () => {
   it('uses thresholds 2 of 2, 2 of 3, 3 of 4', () => {

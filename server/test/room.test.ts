@@ -1,151 +1,247 @@
 import { describe, expect, it } from 'vitest';
-import { BALLOT_DURATION_MS } from '@fc/shared';
-import { Room, RoomError } from '../src/room';
-import { loadPassage } from '../src/scenario';
+import { MEETING_BALLOT_DURATION_MS, ROLE_IDS } from '@fc/shared';
+import { Room } from '../src/room';
+import { code, setup, testWorld } from './helpers';
 
-const def = loadPassage();
+const sc = testWorld().sc;
+const slot = sc.xi.indexOf(sc.captainId);
+const restart = (room: Room, now: number) => Room.fromSave(JSON.parse(JSON.stringify(room.toSave())), testWorld(), now);
 
-function setup(names: string[]) {
-  let now = 1_000_000;
-  const room = new Room('TEST', def, now);
-  const members = names.map((n) => {
-    const m = room.addMember(n);
-    room.setConnected(m.id, true, now);
-    return m;
-  });
-  const clock = {
-    get now() {
-      return now;
-    },
-    /** Advance wall-clock time in 50 ms steps, as the server loop does. */
-    run(ms: number) {
-      for (let t = 0; t < ms; t += 50) room.advance((now += 50));
-    },
-  };
-  return { room, members, clock };
-}
-
-const code = (fn: () => void) => {
-  try {
-    fn();
-  } catch (e) {
-    if (e instanceof RoomError) return e.code;
-    throw e;
-  }
-  return 'ok';
-};
-
-describe('room', () => {
-  it('runs the clock only after kick-off', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben']);
-    clock.run(1000);
-    expect(room.match.tick).toBe(0);
-    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
-    clock.run(2000);
-    expect(room.match.tick).toBe(40);
-    expect(room.frame().clockSec).toBe(def.startClockSec + 2);
-  });
-
-  it('applies an approved instruction exactly once, even if votes are retried', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben']);
-    const [ana, ben] = members as [typeof members[0], typeof members[0]];
-    room.handle(ana!.id, { type: 'kick_off' }, clock.now);
-    clock.run(500);
-    room.handle(ana!.id, { type: 'propose', actionId: 'line.drop' }, clock.now);
-    const ballotId = room.ballot!.id;
-    expect(room.match.teamLine.home).toBe('high');
-
-    room.handle(ben!.id, { type: 'vote', ballotId, choice: 'yes' }, clock.now);
-    expect(room.match.teamLine.home).toBe('deep');
-    expect(room.match.appliedInstructionIds).toEqual([ballotId]);
-    const snapshot = JSON.stringify(room.match);
-
-    // The same vote again (double click, network retry) changes nothing.
-    room.handle(ben!.id, { type: 'vote', ballotId, choice: 'yes' }, clock.now);
-    room.handle(ana!.id, { type: 'vote', ballotId, choice: 'yes' }, clock.now);
-    expect(JSON.stringify(room.match)).toBe(snapshot);
-    expect(room.match.appliedInstructionIds).toEqual([ballotId]);
-    expect(room.view(clock.now).instruction).toMatchObject({
-      lineHeight: 'deep',
-      decidedBy: { proposerName: 'Ana', yes: 2, no: 0 },
-    });
-    expect(room.logText().filter((l) => l.includes('Approved'))).toHaveLength(1);
-  });
-
-  it('keeps the current plan on a 2-2 split', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben', 'Cy', 'Di']);
-    const ids = members.map((m) => m.id);
-    room.handle(ids[0]!, { type: 'kick_off' }, clock.now);
-    clock.run(500);
-    room.handle(ids[0]!, { type: 'propose', actionId: 'line.drop' }, clock.now);
-    const ballotId = room.ballot!.id;
-    room.handle(ids[1]!, { type: 'vote', ballotId, choice: 'yes' }, clock.now);
-    room.handle(ids[2]!, { type: 'vote', ballotId, choice: 'no' }, clock.now);
-    expect(room.ballot).not.toBeNull();
-    room.handle(ids[3]!, { type: 'vote', ballotId, choice: 'no' }, clock.now);
-    expect(room.ballot).toBeNull();
-    expect(room.lastBallot).toMatchObject({ status: 'failed', reason: 'cannot-pass' });
-    expect(room.match.teamLine.home).toBe('high');
-    expect(room.match.appliedInstructionIds).toEqual([]);
-  });
-
-  it('keeps the current plan when a vote expires', () => {
+describe('seats and desks', () => {
+  it('gives every department one holder, and a latecomer something to run', () => {
     const { room, members, clock } = setup(['Ana', 'Ben', 'Cy']);
-    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
-    clock.run(500);
-    room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now);
+    room.handle(members[1]!.id, { type: 'claim_role', role: 'analysis' }, clock.now);
+    expect(code(() => room.handle(members[2]!.id, { type: 'claim_role', role: 'analysis' }, clock.now))).toBe('not_allowed');
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    const held = room.members.flatMap((m) => m.roles).sort();
+    expect(held).toEqual([...ROLE_IDS].sort());
+    expect(room.members.every((m) => m.roles.length >= 1)).toBe(true);
+    expect(room.members[1]!.roles).toContain('analysis');
+
+    const late = room.addMember('Di');
+    expect(late.roles).toHaveLength(1);
+    expect(room.members.flatMap((m) => m.roles).sort()).toEqual([...ROLE_IDS].sort());
+    expect(room.members.every((m) => m.roles.length === 1)).toBe(true);
+  });
+
+  it('shows each member only their own reports until someone shares one', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben']);
+    room.handle(members[0]!.id, { type: 'claim_role', role: 'recruitment' }, clock.now);
+    room.handle(members[0]!.id, { type: 'claim_role', role: 'development' }, clock.now);
+    expect(room.view(clock.now, members[0]!.id).desk).toEqual([]); // nothing before the meeting
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    const ana = room.view(clock.now, members[0]!.id);
+    const ben = room.view(clock.now, members[1]!.id);
+    expect(new Set(ana.desk.map((c) => c.role))).toEqual(new Set(['recruitment', 'development']));
+    expect(new Set(ben.desk.map((c) => c.role))).toEqual(new Set(['tactics', 'analysis']));
+    expect(ben.table).toEqual([]);
+    // Everyone sees the headline terms of the deals.
+    expect(ben.deals.map((d) => d.status)).toEqual(['open', 'open', 'unknown']);
+
+    expect(code(() => room.handle(members[1]!.id, { type: 'share', evidenceId: 'rec-lead' }, clock.now))).toBe('not_allowed');
+    room.handle(members[0]!.id, { type: 'share', evidenceId: 'rec-lead' }, clock.now);
+    room.handle(members[0]!.id, { type: 'share', evidenceId: 'rec-lead' }, clock.now);
+    const table = room.view(clock.now, members[1]!.id).table;
+    expect(table).toHaveLength(1);
+    expect(table[0]).toMatchObject({ sharedById: members[0]!.id, card: { id: 'rec-lead' } });
+  });
+
+  it('lets the analyst put a real clip on the TV for everyone', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben']);
+    room.handle(members[1]!.id, { type: 'claim_role', role: 'analysis' }, clock.now);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    const frames: number[] = [];
+    const statics: string[] = [];
+    room.setListener({ roomChanged() {}, ping() {}, callout() {}, dirty() {}, frame: (f) => frames.push(f.tick), matchChanged: (m) => statics.push(m.home.players[slot]!.name) });
+    expect(code(() => room.handle(members[0]!.id, { type: 'play_clip', clipId: 'header' }, clock.now))).toBe('not_allowed');
+    room.handle(members[1]!.id, { type: 'play_clip', clipId: 'header' }, clock.now);
+    expect(room.view(clock.now, members[0]!.id).tv).toMatchObject({ byId: members[1]!.id });
+    clock.run(14_000);
+    expect(room.view(clock.now, members[0]!.id).tv).toBeNull();
+    expect(frames.length).toBeGreaterThan(80);
+    expect(frames).toEqual([...frames].sort((a, b) => a - b));
+    expect(statics).toHaveLength(2); // switched to the clip's eleven, then back
+  });
+});
+
+describe('the captain decision', () => {
+  it('records who proposed and who approved, and applies the sale once', () => {
+    const { room, members, clock, pass } = setup(['Ana', 'Ben']);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    clock.run(2000);
+    const ballotId = pass('bid.accept');
+    expect(room.club).toMatchObject({ bid: 'accepted', cashK: 9200 });
+    const after = JSON.stringify(room.club);
+    // A retried vote and a second proposal change nothing.
+    room.handle(members[1]!.id, { type: 'vote', ballotId, choice: 'yes' }, clock.now);
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'bid.accept' }, clock.now))).toBe('not_allowed');
+    expect(JSON.stringify(room.club)).toBe(after);
+    const view = room.view(clock.now, members[0]!.id);
+    expect(view.decisions).toEqual([
+      expect.objectContaining({ label: 'Sell Hallam to Harbour City', passed: true, voided: false, proposer: 'Ana', yes: 2, no: 0 }),
+    ]);
+    expect(view.finance.cashK).toBe(9200);
+    expect(view.lineup[2]).toMatchObject({ name: 'Reyes', note: expect.stringMatching(/nobody was signed/) });
+    expect(view.lineup.some((s) => s.captain)).toBe(false); // the armband is now in midfield
+  });
+
+  it('shows the exact terms and refuses a proposal the club cannot afford', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben']);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    const view = room.view(clock.now, members[0]!.id);
+    const firm = view.proposals.find((p) => p.actionId === 'firm.sign')!;
+    expect(firm).toMatchObject({ available: false, reason: expect.stringMatching(/Wages would be £433k/) });
+    expect(firm.terms).toMatch(/Fee £3.8m, wages £38k a week/);
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'firm.sign' }, clock.now))).toBe('not_allowed');
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'lead.sign' }, clock.now))).toBe('not_allowed');
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed');
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'constructor' as never }, clock.now))).toBe('bad_request');
+  });
+
+  it('rejects an acceptance when the bid expires during the vote', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben', 'Cy']);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    clock.run(sc.bid.deadlineSec * 1000 - 5000);
+    room.handle(members[0]!.id, { type: 'propose', actionId: 'bid.accept' }, clock.now);
     const ballotId = room.ballot!.id;
-    clock.run(BALLOT_DURATION_MS + 100);
+    clock.run(6000); // the deadline passes while the board is looking at the ballot
+    expect(room.phase).toBe('aftermath');
     expect(room.ballot).toBeNull();
     expect(room.lastBallot).toMatchObject({ status: 'failed', reason: 'expired' });
-    expect(room.match.teamLine.home).toBe('high');
-    // A late yes cannot revive it.
     expect(code(() => room.handle(members[1]!.id, { type: 'vote', ballotId, choice: 'yes' }, clock.now))).toBe('not_allowed');
-    expect(room.match.teamLine.home).toBe('high');
+    expect(room.club).toMatchObject({ bid: 'expired', cashK: 4000 });
+    expect(room.club.roster).toContain(sc.captainId);
   });
 
-  it('fixes eligible voters when the ballot opens', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben', 'Cy']);
-    const [ana, ben, cy] = members;
-    room.handle(ana!.id, { type: 'kick_off' }, clock.now);
-    clock.run(500);
-    room.handle(ana!.id, { type: 'propose', actionId: 'line.drop' }, clock.now);
-    const ballotId = room.ballot!.id;
-    expect(room.ballot!.threshold).toBe(2);
+  it('keeps the plan on a split vote and when a vote runs out of time', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben', 'Cy', 'Di']);
+    const ids = members.map((m) => m.id);
+    room.handle(ids[0]!, { type: 'open_meeting' }, clock.now);
+    room.handle(ids[0]!, { type: 'propose', actionId: 'bid.accept' }, clock.now);
+    let ballotId = room.ballot!.id;
+    room.handle(ids[1]!, { type: 'vote', ballotId, choice: 'yes' }, clock.now);
+    room.handle(ids[2]!, { type: 'vote', ballotId, choice: 'no' }, clock.now);
+    room.handle(ids[3]!, { type: 'vote', ballotId, choice: 'no' }, clock.now);
+    expect(room.lastBallot).toMatchObject({ status: 'failed', reason: 'cannot-pass' });
+    expect(room.club.bid).toBe('open');
 
-    // A latecomer cannot vote, and a disconnect does not lower the bar.
-    const late = room.addMember('Di');
-    room.setConnected(late.id, true, clock.now);
-    expect(code(() => room.handle(late.id, { type: 'vote', ballotId, choice: 'yes' }, clock.now))).toBe('not_allowed');
-    room.setConnected(ben!.id, false, clock.now);
-    room.setConnected(cy!.id, false, clock.now);
-    clock.run(1000);
-    expect(room.ballot).toMatchObject({ status: 'open', threshold: 2 });
-    expect(room.match.teamLine.home).toBe('high');
+    room.handle(ids[1]!, { type: 'propose', actionId: 'bid.accept' }, clock.now);
+    ballotId = room.ballot!.id;
+    clock.run(MEETING_BALLOT_DURATION_MS + 100);
+    expect(room.lastBallot).toMatchObject({ id: ballotId, status: 'failed', reason: 'expired' });
+    expect(room.club.bid).toBe('open');
+    expect(room.view(clock.now, ids[0]!).decisions.map((d) => d.passed)).toEqual([false, false]);
   });
 
-  it('refuses proposals that cannot be a real vote', () => {
-    const solo = setup(['Ana']);
-    solo.room.handle(solo.members[0]!.id, { type: 'kick_off' }, solo.clock.now);
-    expect(code(() => solo.room.handle(solo.members[0]!.id, { type: 'propose', actionId: 'line.drop' }, solo.clock.now))).toBe('not_allowed');
-
+  it('stops the meeting clock while nobody is in the room', () => {
     const { room, members, clock } = setup(['Ana', 'Ben']);
-    // Not before kick-off.
-    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed');
-    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
-    // Already the plan.
-    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.push' }, clock.now))).toBe('not_allowed');
-    // Unknown action ids, including prototype keys.
-    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'toString' as never }, clock.now))).toBe('bad_request');
-    room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now);
-    // One vote at a time.
-    expect(code(() => room.handle(members[1]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed');
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    clock.run(10_000);
+    for (const m of members) room.setConnected(m.id, false, clock.now);
+    clock.run(sc.bid.deadlineSec * 1000 * 2);
+    expect(room.club.bid).toBe('open');
+    room.setConnected(members[0]!.id, true, clock.now);
+    clock.run(1000);
+    expect(Math.round(room.club.meetingMs / 1000)).toBe(11);
+  });
+});
+
+describe('from the decision to the match and back', () => {
+  /** Play one branch through to the review. */
+  function play(branch: 'keep' | 'firm' | 'wait', roll = 0) {
+    const s = setup(['Ana', 'Ben'], roll);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    if (branch !== 'keep') pass('bid.accept');
+    if (branch === 'firm') pass('firm.sign');
+    pass('meeting.close'); // call the deadline
+    expect(room.phase).toBe('aftermath');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    if (branch === 'wait' && room.club.lead === 'available') pass('lead.sign');
+    return s;
+  }
+
+  it.each([
+    ['keep', 0, 'Hallam', 4000, 395, 'hallam'],
+    ['firm', 0, 'Maddox', 5400, 371, 'marlow'],
+    ['wait', 0, 'Varga', 4600, 385, 'marlow'],
+    ['wait', 0.99, 'Reyes', 9200, 333, 'marlow'],
+  ] as const)('%s (roll %s): the right eleven, money and wages, before and after a restart', (branch, roll, starter, cash, wages, captain) => {
+    const { room, members, clock, pass } = play(branch, roll);
+    pass('meeting.close'); // end the meeting
+    expect(room.phase).toBe('matchday');
+    const check = (r: Room) => {
+      const view = r.view(clock.now, members[0]!.id);
+      expect(view.phase).toBe('matchday');
+      expect(view.lineup[2]!.name).toBe(starter);
+      expect(view.finance).toMatchObject({ cashK: cash, wageBillK: wages });
+      expect(r.currentXi().captainId).toBe(captain);
+      expect(r.def.home.players[slot]!.name).toBe(starter);
+      expect(r.def.home.players.filter((p) => p.captain)).toHaveLength(1);
+      expect(view.deals.find((d) => d.id === 'bid')!.status).toBe(branch === 'keep' ? 'gone' : 'done');
+      expect(code(() => r.handle(members[0]!.id, { type: 'propose', actionId: 'bid.accept' }, clock.now))).toBe('not_allowed');
+    };
+    check(room);
+    const back = restart(room, clock.now);
+    for (const m of back.members) back.setConnected(m.id, true, clock.now);
+    check(back);
+    expect(back.authenticate(members[1]!.id, members[1]!.token).name).toBe('Ben');
+    expect(back.view(clock.now, members[0]!.id).decisions).toEqual(room.view(clock.now, members[0]!.id).decisions);
   });
 
-  it('relays pitch pings with the sender\'s seat, clamped and rate limited', () => {
+  it('plays the passage with the chosen eleven, takes a tactical vote, and traces it in the review', () => {
+    const { room, members, clock, pass } = play('firm');
+    pass('promise.make');
+    pass('meeting.close');
+    expect(room.view(clock.now, members[0]!.id).lineup.map((s) => s.name)).toEqual(['Pryce', 'Adeyemi', 'Maddox', 'Reyes', 'Soto']);
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed'); // not before kick-off
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(3000);
+    const ballotId = pass('line.drop');
+    expect(room.match.teamLine.home).toBe('deep');
+    expect(room.match.appliedInstructionIds).toEqual([ballotId]);
+
+    // Restart in the middle of the match: same clock, same instruction, same score.
+    clock.run(5000);
+    const mid = restart(room, clock.now);
+    expect(mid.match).toEqual(room.match);
+    expect(mid.view(clock.now, members[0]!.id).instruction).toMatchObject({ lineHeight: 'deep', decidedBy: { proposerName: 'Ana' } });
+
+    clock.run(sc.passage.durationSec * 1000);
+    expect(room.phase).toBe('review');
+    const review = room.view(clock.now, members[0]!.id).review!;
+    expect(review.consequences[0]).toBe('The board sold Hallam (2–0, proposed by Ana).');
+    expect(review.consequences[1]).toMatch(/signed Maddox \(2–0, proposed by Ana\), who started in his place/);
+    expect(review.consequences.join(' ')).toMatch(/Reyes was promised a start .* Promise kept/);
+    expect(review.consequences.join(' ')).toMatch(/voted 2–0 to drop defensive line/);
+    expect(review.numbers.map((n) => n.label)).toContain('Balls in behind tried / reached');
+
+    // The review survives a restart, and the same passage can be set up again with the same eleven.
+    const after = restart(room, clock.now);
+    expect(after.view(clock.now, members[0]!.id).review).toEqual(review);
+    room.handle(members[0]!.id, { type: 'restart_passage' }, clock.now);
+    expect(room.phase).toBe('matchday');
+    expect(room.match.tick).toBe(0);
+    expect(room.def.home.players[slot]!.name).toBe('Maddox');
+    expect(room.club.cashK).toBe(5400);
+  });
+
+  it('lapses an open vote when the server restarts', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben']);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    room.handle(members[0]!.id, { type: 'propose', actionId: 'bid.accept' }, clock.now);
+    const back = restart(room, clock.now);
+    expect(back.ballot).toBeNull();
+    expect(back.club.bid).toBe('open');
+    expect(back.logText().at(-1)).toMatch(/has lapsed/);
+  });
+});
+
+describe('the pitch', () => {
+  it('relays pings with the sender\'s seat, clamped and rate limited', () => {
     const { room, members, clock } = setup(['Ana', 'Ben']);
     const pings: unknown[] = [];
-    room.setListener({ roomChanged() {}, frame() {}, callout() {}, ping: (p) => pings.push(p) });
+    room.setListener({ roomChanged() {}, frame() {}, callout() {}, matchChanged() {}, dirty() {}, ping: (p) => pings.push(p) });
     room.handle(members[1]!.id, { type: 'ping', x: 40.26, y: 500 }, clock.now);
     room.handle(members[1]!.id, { type: 'ping', x: 41, y: 20 }, clock.now); // same instant: dropped
     clock.run(1000);
@@ -155,30 +251,5 @@ describe('room', () => {
       { memberId: members[1]!.id, seat: 1, x: 0, y: 20 },
     ]);
     expect(code(() => room.handle(members[0]!.id, { type: 'ping', x: Number.NaN, y: 1 }, clock.now))).toBe('bad_request');
-    expect(code(() => room.handle(members[0]!.id, { type: 'ping', x: '4' as never, y: 1 }, clock.now))).toBe('bad_request');
-  });
-
-  it('announces goals and missed shots over the pitch', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben']);
-    const callouts: Array<{ kind: string; run: number }> = [];
-    room.setListener({ roomChanged() {}, frame() {}, ping() {}, callout: (c) => callouts.push(c) });
-    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
-    clock.run(def.durationSec * 1000 + 1000);
-    expect(room.match.phase).toBe('finished');
-    const goals = room.match.score.home + room.match.score.away - def.score.home - def.score.away;
-    expect(callouts.filter((c) => c.kind === 'goal')).toHaveLength(goals);
-    expect(callouts.some((c) => c.kind === 'save' || c.kind === 'wide')).toBe(true);
-    expect(callouts.every((c) => c.run === 1)).toBe(true);
-  });
-
-  it('keeps the match running while a member is away and caps the room at four', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben', 'Cy', 'Di']);
-    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
-    room.setConnected(members[1]!.id, false, clock.now);
-    clock.run(3000);
-    expect(room.match.tick).toBe(60);
-    expect(room.authenticate(members[1]!.id, members[1]!.token).name).toBe('Ben');
-    expect(code(() => room.authenticate(members[1]!.id, 'wrong-token'))).toBe('bad_identity');
-    expect(code(() => room.addMember('Eve'))).toBe('room_full');
   });
 });

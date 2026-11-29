@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { applyInstruction, backLineX, createMatch, kickOff, step, toFrame, type MatchState, type PassageDef, type SimEvent } from '../src/index';
+import { applyInstruction, backLineX, buildPassage, createMatch, kickOff, runPassage, step, toFrame, type MatchState, type PassageDef, type SimEvent } from '../src/index';
+
+function run2(d: PassageDef, s: MatchState, ticks: number): void {
+  for (let i = 0; i < ticks; i++) step(d, s);
+}
 
 const def = JSON.parse(
   readFileSync(new URL('../../scenario/passages/line-height-test.v1.json', import.meta.url), 'utf8'),
@@ -19,6 +23,97 @@ function run(s: MatchState, ticks: number): SimEvent[] {
 }
 
 const DROP = { id: 'ballot-1', type: 'lineHeight', team: 'home', value: 'deep' } as const;
+
+
+describe('headers, organisation and balls in behind', () => {
+  // The captain-decision passage, with whichever centre-back the test wants.
+  const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
+  const squad = [...sc.squad, sc.firm.player, sc.lead.player];
+  const slot = sc.xi.indexOf(sc.captainId);
+  const passage = (cb: string) =>
+    buildPassage({
+      id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi,
+      xi: sc.xi.map((id: string) => (id === sc.captainId ? cb : id)),
+      captainId: cb === sc.captainId ? cb : sc.viceCaptainId, opponent: sc.opponent, passage: sc.passage,
+    });
+  const total = (cb: string, line: 'high' | 'deep', runs: number) => {
+    const t = { won: 0, lost: 0, behind: 0, third: 0, xgFor: 0 };
+    for (let r = 0; r < runs; r++) {
+      const { stats } = runPassage(passage(cb), { seed: 4242 + r * 7919, line });
+      t.won += stats.headers[slot]?.won ?? 0;
+      t.lost += stats.headers[slot]?.lost ?? 0;
+      t.behind += stats.away.throughAttempts;
+      t.third += stats.away.thirdEntries;
+      t.xgFor += stats.home.xg;
+    }
+    return t;
+  };
+
+  it('gives the captain something a replacement lacks: he wins far more headers', () => {
+    const captain = total(sc.captainId, 'high', 24);
+    const academy = total(sc.successorId, 'high', 24);
+    expect(captain.won + captain.lost).toBeGreaterThan(20);
+    expect(captain.won / (captain.won + captain.lost)).toBeGreaterThan(academy.won / (academy.won + academy.lost) + 0.12);
+  });
+
+  it('makes dropping deep a real trade: no balls in behind, but more territory conceded and less created', () => {
+    const high = total(sc.captainId, 'high', 24);
+    const deep = total(sc.captainId, 'deep', 24);
+    expect(high.behind).toBeGreaterThan(10);
+    expect(deep.behind).toBeLessThan(high.behind / 4);
+    expect(deep.third).toBeGreaterThan(high.third);
+    expect(deep.xgFor).toBeLessThan(high.xgFor);
+  });
+
+  it('lets a runner who was onside when the pass was played get beyond the last defender', () => {
+    const def = passage(sc.captainId);
+    let beyond = 0;
+    let played = 0;
+    for (let r = 0; r < 12 && beyond < 3; r++) {
+      const d = { ...def, seed: 99 + r * 7919 };
+      const s = createMatch(d);
+      kickOff(s);
+      let runner = -1;
+      let until = 0;
+      while (s.phase === 'live') {
+        for (const e of step(d, s)) {
+          if (e.type === 'pass' && e.through && e.from >= 11) {
+            const deepest = Math.min(...s.players.slice(1, 11).map((p) => p.x));
+            // Onside at the moment of the pass (the away side attacks towards x = 0).
+            expect(s.players[e.to]!.x).toBeGreaterThanOrEqual(deepest - 0.35);
+            runner = e.to;
+            until = s.tick + 60;
+            played++;
+          }
+        }
+        if (runner >= 0) {
+          const deepest = Math.min(...s.players.slice(1, 11).map((p) => p.x));
+          if (s.players[runner]!.x < deepest - 1) {
+            beyond++;
+            runner = -1;
+          } else if (s.tick > until) runner = -1;
+        }
+      }
+    }
+    expect(played).toBeGreaterThan(3);
+    expect(beyond).toBeGreaterThanOrEqual(3);
+  });
+
+  it('tells a less organised back line the new plan more slowly', () => {
+    const react = (cb: string) => {
+      const d = passage(cb);
+      const s = createMatch(d);
+      kickOff(s);
+      run2(d, s, 60);
+      applyInstruction(d, s, { id: 'x', type: 'lineHeight', team: 'home', value: 'deep' });
+      const before = s.tick;
+      const ticks: number[] = [];
+      for (let i = 0; i < 200; i++) for (const e of step(d, s)) if (e.type === 'adopted' && [1, 3, 4].includes(e.player)) ticks.push(e.tick - before);
+      return Math.max(...ticks);
+    };
+    expect(react(sc.successorId)).toBeGreaterThan(react(sc.captainId) + 10);
+  });
+});
 
 describe('match engine', () => {
   it('does nothing until kick-off', () => {

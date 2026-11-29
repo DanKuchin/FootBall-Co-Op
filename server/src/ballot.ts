@@ -1,5 +1,4 @@
 import {
-  ACTIONS,
   BALLOT_DURATION_MS,
   passThreshold,
   type ActionId,
@@ -19,24 +18,27 @@ export type Ballot = BallotView;
 export function openBallot(opts: {
   id: string;
   actionId: ActionId;
+  /** The exact wording shown to voters. */
+  label: string;
+  terms: string;
   proposerId: string;
   eligible: string[];
   nowMs: number;
+  durationMs?: number;
   clockSec: number;
 }): Ballot {
-  const action = ACTIONS[opts.actionId];
   return {
     id: opts.id,
     actionId: opts.actionId,
-    label: action.label,
-    terms: action.terms,
+    label: opts.label,
+    terms: opts.terms,
     proposerId: opts.proposerId,
     eligible: [...opts.eligible],
     threshold: passThreshold(opts.eligible.length),
     votes: { [opts.proposerId]: 'yes' },
     status: 'open',
     openedAtMs: opts.nowMs,
-    expiresAtMs: opts.nowMs + BALLOT_DURATION_MS,
+    expiresAtMs: opts.nowMs + (opts.durationMs ?? BALLOT_DURATION_MS),
     openedClockSec: opts.clockSec,
   };
 }

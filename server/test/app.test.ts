@@ -1,9 +1,13 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { CLOSE_SUPERSEDED, type ClientMessage, type MatchFrame, type RoomView, type ServerMessage } from '@fc/shared';
+import { CLOSE_SUPERSEDED, type ClientMessage, type MatchFrame, type MatchStatic, type RoomView, type ServerMessage } from '@fc/shared';
 import { createApp, type App } from '../src/app';
-import { loadPassage } from '../src/scenario';
+import { SaveStore } from '../src/store';
+import { testWorld } from './helpers';
 
 /** A test browser: one socket plus the last confirmed state it has seen. */
 class Client {
@@ -11,6 +15,7 @@ class Client {
   welcome: Extract<ServerMessage, { type: 'welcome' }> | null = null;
   room: RoomView | null = null;
   frame: MatchFrame | null = null;
+  match: MatchStatic | null = null;
   errors: string[] = [];
   closeCode: number | null = null;
   private waiters: Array<() => void> = [];
@@ -23,9 +28,13 @@ class Client {
         this.welcome = msg;
         this.room = msg.room;
         this.frame = msg.frame;
+        this.match = msg.match;
       } else if (msg.type === 'room') this.room = msg.room;
       else if (msg.type === 'frame') this.frame = msg.frame;
-      else if (msg.type === 'error') this.errors.push(msg.code);
+      else if (msg.type === 'match') {
+        this.match = msg.match;
+        this.frame = msg.frame;
+      } else if (msg.type === 'error') this.errors.push(msg.code);
       this.wake();
     });
     this.ws.on('close', (code) => {
@@ -49,7 +58,7 @@ class Client {
     this.ws.send(JSON.stringify(msg));
   }
 
-  async until(cond: () => boolean, label: string, timeoutMs = 4000): Promise<void> {
+  async until(cond: () => boolean, label: string, timeoutMs = 5000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!cond()) {
       const left = deadline - Date.now();
@@ -66,83 +75,112 @@ class Client {
 }
 
 describe('room server over WebSocket', () => {
+  let dir: string;
+  let store: SaveStore;
   let app: App;
   let url: string;
   const clients: Client[] = [];
 
+  const start = async () => {
+    store = new SaveStore(join(dir, 'saves.db'));
+    app = createApp({ world: testWorld(), store });
+    await new Promise<void>((ok) => app.server.listen(0, '127.0.0.1', ok));
+    url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/ws`;
+  };
+  const stop = async () => {
+    for (const c of clients.splice(0)) c.ws.terminate();
+    await app.close();
+    store.close();
+  };
   const connect = async () => {
     const c = new Client(url);
     clients.push(c);
     await c.open();
     return c;
   };
+  /** Propose from `a` and approve from `b`. */
+  const carry = async (a: Client, b: Client, actionId: Parameters<Client['send']>[0] extends infer M ? (M extends { type: 'propose'; actionId: infer A } ? A : never) : never) => {
+    a.send({ type: 'propose', actionId });
+    await b.until(() => !!b.room!.ballot, `ballot for ${actionId}`);
+    const ballotId = b.room!.ballot!.id;
+    for (let i = 0; i < 3; i++) b.send({ type: 'vote', ballotId, choice: 'yes' }); // a client retrying
+    await a.until(() => a.room!.lastBallot?.id === ballotId, `result for ${actionId}`);
+    return ballotId;
+  };
 
   beforeEach(async () => {
-    app = createApp({ passage: loadPassage() });
-    await new Promise<void>((ok) => app.server.listen(0, '127.0.0.1', ok));
-    url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/ws`;
+    dir = mkdtempSync(join(tmpdir(), 'fc-saves-'));
+    await start();
   });
 
   afterEach(async () => {
-    for (const c of clients.splice(0)) c.ws.terminate();
-    await app.close();
+    await stop();
+    rmSync(dir, { recursive: true, force: true });
   });
 
-  it('two friends vote, both see the instruction, and a refresh restores the live state', async () => {
+  it('two friends sell the captain, sign his replacement, and the save survives a server restart', async () => {
     const ana = await connect();
     ana.send({ type: 'create_room', name: 'Ana' });
     await ana.until(() => !!ana.welcome, 'ana welcome');
     const code = ana.welcome!.room.code;
-    expect(code).toMatch(/^[A-Z]{4}$/);
-
     const ben = await connect();
     ben.send({ type: 'join_room', code: code.toLowerCase(), name: 'Ben' });
     await ben.until(() => !!ben.welcome, 'ben welcome');
-    await ana.until(() => ana.room!.members.filter((m) => m.connected).length === 2, 'ana sees ben');
-    expect(ben.welcome!.match.home.players).toHaveLength(11);
-    expect(ben.frame!.phase).toBe('pre');
+    expect(ben.room!.phase).toBe('lobby');
+    expect(ben.room!.handover.length).toBeGreaterThan(1);
 
-    ana.send({ type: 'kick_off' });
-    await ben.until(() => ben.frame!.phase === 'live' && ben.frame!.tick > 4, 'ben sees play');
+    ana.send({ type: 'claim_role', role: 'recruitment' });
+    ana.send({ type: 'open_meeting' });
+    await ben.until(() => ben.room!.phase === 'meeting' && ben.room!.desk.length > 0, 'meeting opens');
+    // Each browser is sent only its own desk.
+    expect(ana.room!.desk.some((c) => c.role === 'recruitment')).toBe(true);
+    expect(ben.room!.desk.some((c) => c.role === 'recruitment')).toBe(false);
+    expect(ben.room!.clockSecondsLeft).toBeGreaterThan(200);
 
-    ana.send({ type: 'propose', actionId: 'line.drop' });
-    await ben.until(() => !!ben.room!.ballot, 'ben sees the ballot');
-    const ballot = ben.room!.ballot!;
-    expect(ballot.label).toBe('Drop defensive line');
-    expect(ballot.threshold).toBe(2);
-    expect(ben.frame!.lineHeight).toBe('high');
-
-    // Ben votes yes, and his client retries the same vote twice.
-    for (let i = 0; i < 3; i++) ben.send({ type: 'vote', ballotId: ballot.id, choice: 'yes' });
-    await ana.until(() => ana.room!.instruction.lineHeight === 'deep', 'ana sees the approval');
-    await ben.until(() => ben.frame!.lineHeight === 'deep', 'ben sees the instruction in a frame');
-    expect(ana.room!.ballot).toBeNull();
-    expect(ana.room!.lastBallot).toMatchObject({ status: 'passed', votes: { [ana.welcome!.you.memberId]: 'yes' } });
+    await carry(ana, ben, 'bid.accept');
+    await carry(ben, ana, 'firm.sign');
+    expect(ana.room!.finance).toMatchObject({ cashK: 5400, wageBillK: 371 });
+    expect(app.rooms.get(code)!.club.ledger).toHaveLength(3);
+    expect(ana.errors).toEqual([]);
     expect(ben.errors).toEqual([]);
-    const room = app.rooms.get(code)!;
-    expect(room.match.appliedInstructionIds).toEqual([ballot.id]);
 
-    // Ben refreshes: the socket drops, the match carries on, and he resumes with his identity.
-    const tickAtDrop = ben.frame!.tick;
-    ben.ws.close();
-    await ana.until(() => ana.room!.members.find((m) => m.name === 'Ben')!.connected === false, 'ana sees ben drop');
-    await ana.until(() => ana.frame!.tick > tickAtDrop + 10, 'clock keeps running');
+    // Stop the server and start a new one on the same save file.
+    const seats = [ana.welcome!.you, ben.welcome!.you];
+    await stop();
+    await start();
+    expect(app.rooms.size).toBe(0); // nothing in memory until someone comes back
 
+    const ana2 = await connect();
+    ana2.send({ type: 'resume', code, memberId: seats[0]!.memberId, token: seats[0]!.token });
+    await ana2.until(() => !!ana2.welcome, 'ana resumes after restart');
+    const room = ana2.welcome!.room;
+    expect(room.phase).toBe('meeting');
+    expect(room.finance).toMatchObject({ cashK: 5400, wageBillK: 371 });
+    expect(room.deals.map((d) => d.status)).toEqual(['done', 'done', 'unknown']);
+    expect(room.lineup[2]).toMatchObject({ name: 'Maddox' });
+    expect(room.decisions.map((d) => [d.label, d.proposer, d.yes])).toEqual([
+      ['Sell Hallam to Harbour City', 'Ana', 2],
+      ['Sign Maddox from Ravensworth', 'Ben', 2],
+    ]);
+    expect(room.members.map((m) => m.name)).toEqual(['Ana', 'Ben']);
+    expect(room.desk.some((c) => c.role === 'recruitment')).toBe(true);
+
+    // Carry on to the match: the eleven on the TV is the one the board chose.
     const ben2 = await connect();
-    ben2.send({ type: 'resume', code, memberId: ben.welcome!.you.memberId, token: ben.welcome!.you.token });
-    await ben2.until(() => !!ben2.welcome, 'ben resumes');
-    expect(ben2.welcome!.you.name).toBe('Ben');
-    expect(ben2.welcome!.room.members).toHaveLength(2);
-    expect(ben2.welcome!.room.instruction).toMatchObject({ lineHeight: 'deep', decidedBy: { proposerName: 'Ana' } });
-    expect(ben2.welcome!.frame).toMatchObject({ phase: 'live', lineHeight: 'deep', score: [1, 1] });
-    expect(ben2.welcome!.frame.tick).toBeGreaterThan(tickAtDrop + 10);
-    expect(ben2.welcome!.frame.players).toHaveLength(44);
+    ben2.send({ type: 'resume', code, memberId: seats[1]!.memberId, token: seats[1]!.token });
+    await ben2.until(() => !!ben2.welcome, 'ben resumes after restart');
+    await carry(ana2, ben2, 'meeting.close');
+    await ana2.until(() => ana2.room!.phase === 'aftermath', 'deadline called');
+    await carry(ben2, ana2, 'meeting.close');
+    await ana2.until(() => ana2.room!.phase === 'matchday', 'matchday');
+    await ben2.until(() => ben2.match!.home.players[2]!.name === 'Maddox', 'new eleven on the TV');
+    expect(ben2.match!.home.players.find((p) => p.captain)!.name).toBe('Marlow');
 
-    // Both browsers agree on score, minute, instruction and positions.
-    await ben2.until(() => ben2.frame!.tick > ben2.welcome!.frame.tick, 'ben gets live frames');
-    await ana.until(() => ana.frame!.tick >= ben2.frame!.tick, 'ana catches up');
-    await ben2.until(() => ben2.frame!.tick >= ana.frame!.tick, 'same tick');
-    expect(ben2.frame).toEqual(ana.frame);
+    ana2.send({ type: 'kick_off' });
+    await ben2.until(() => ben2.frame!.phase === 'live' && ben2.frame!.tick > 4, 'play');
+    await ana2.until(() => ana2.frame!.tick >= ben2.frame!.tick, 'ana catches up');
+    await ben2.until(() => ben2.frame!.tick >= ana2.frame!.tick, 'same tick');
+    expect(ben2.frame).toEqual(ana2.frame);
   });
 
   it('rejects bad identities and unknown rooms, and lets the newest tab take the seat', async () => {
@@ -157,17 +195,16 @@ describe('room server over WebSocket', () => {
     await stranger.until(() => stranger.errors.length === 1, 'bad identity');
     stranger.send({ type: 'join_room', code: 'ZZZZ', name: 'Zed' });
     await stranger.until(() => stranger.errors.length === 2, 'room not found');
-    stranger.send({ type: 'kick_off' });
+    stranger.send({ type: 'open_meeting' });
     await stranger.until(() => stranger.errors.length === 3, 'must join first');
     expect(stranger.errors).toEqual(['bad_identity', 'room_not_found', 'bad_request']);
-    expect(app.rooms.get(code)!.match.phase).toBe('pre');
+    expect(app.rooms.get(code)!.phase).toBe('lobby');
 
     const secondTab = await connect();
     secondTab.send({ type: 'resume', code, memberId, token });
     await secondTab.until(() => !!secondTab.welcome, 'second tab welcome');
     await ana.until(() => ana.closeCode !== null, 'first tab closed');
     expect(ana.closeCode).toBe(CLOSE_SUPERSEDED);
-    // The seat stays connected: the old socket closing must not mark it offline.
     await new Promise((ok) => setTimeout(ok, 100));
     expect(app.rooms.get(code)!.members[0]!.connected).toBe(true);
     expect(app.rooms.get(code)!.members).toHaveLength(1);

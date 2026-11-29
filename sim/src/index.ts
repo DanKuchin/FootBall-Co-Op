@@ -6,6 +6,7 @@ export {
   backLineX,
   createMatch,
   kickOff,
+  lineOrganisation,
   playerDef,
   shapeTarget,
   step,
@@ -13,3 +14,5 @@ export {
   toFrame,
   validatePassage,
 } from './engine';
+export * from './stats';
+export * from './lineup';

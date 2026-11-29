@@ -12,15 +12,15 @@ import {
   type ErrorCode,
   type ServerMessage,
 } from '@fc/shared';
-import type { PassageDef } from '@fc/sim';
-import { Room, RoomError, type Member } from './room';
+import { Room, RoomError, type Member, type RoomWorld } from './room';
+import type { SaveStore } from './store';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const CODE_LENGTH = 4;
 const HEARTBEAT_MS = 15_000;
 const SWEEP_MS = 60_000;
-/** Rooms with nobody connected are kept this long so friends can come back. */
-const EMPTY_ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+/** Rooms with nobody connected stay in memory this long. */
+const EMPTY_ROOM_TTL_MS = 60 * 60 * 1000;
 const MAX_ROOMS = 200;
 
 const MIME: Record<string, string> = {
@@ -42,7 +42,10 @@ interface Session {
 }
 
 export interface AppOptions {
-  passage: PassageDef;
+  /** The scenario, the staff's numbers and the reports built from them. */
+  world: RoomWorld;
+  /** Where saves live. Without one, rooms are lost when the server stops. */
+  store?: SaveStore;
   /** Built client to serve (client/dist). Optional: in development Vite serves the client. */
   staticDir?: string;
   now?: () => number;
@@ -80,21 +83,56 @@ export function createApp(opts: AppOptions): App {
     }
   }
 
+  /** Each member gets their own view: the reports on their desk are theirs alone. */
+  function broadcastRoom(room: Room): void {
+    const t = now();
+    for (const [memberId, ws] of sockets.get(room) ?? []) send(ws, { type: 'room', room: room.view(t, memberId) });
+  }
+
+  const unsaved = new Set<Room>();
+  function flush(): void {
+    if (!opts.store) return;
+    for (const room of unsaved) opts.store.save(room.toSave(), now());
+    unsaved.clear();
+  }
+
+  function adopt(room: Room): void {
+    rooms.set(room.code, room);
+    sockets.set(room, new Map());
+    room.setListener({
+      roomChanged: () => broadcastRoom(room),
+      frame: (frame) => broadcast(room, { type: 'frame', frame }),
+      ping: (ping) => broadcast(room, { type: 'ping', ping }),
+      callout: (callout) => broadcast(room, { type: 'callout', callout }),
+      matchChanged: (match, frame) => broadcast(room, { type: 'match', match, frame }),
+      dirty: () => unsaved.add(room),
+    });
+  }
+
+  /** A room in memory, or one brought back from its save. */
+  function findRoom(code: string): Room | null {
+    const live = rooms.get(code);
+    if (live) return live;
+    const save = opts.store?.load(code);
+    if (!save) return null;
+    try {
+      const room = Room.fromSave(save, opts.world, now());
+      adopt(room);
+      return room;
+    } catch (e) {
+      console.error(`could not restore room ${code}`, e);
+      return null;
+    }
+  }
+
   function createRoom(): Room {
     if (rooms.size >= MAX_ROOMS) throw new RoomError('not_allowed', 'The server is full. Try again later.');
     let code = '';
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-    } while (rooms.has(code));
-    const room = new Room(code, opts.passage, now());
-    rooms.set(code, room);
-    sockets.set(room, new Map());
-    room.setListener({
-      roomChanged: () => broadcast(room, { type: 'room', room: room.view(now()) }),
-      frame: (frame) => broadcast(room, { type: 'frame', frame }),
-      ping: (ping) => broadcast(room, { type: 'ping', ping }),
-      callout: (callout) => broadcast(room, { type: 'callout', callout }),
-    });
+    } while (rooms.has(code) || opts.store?.has(code));
+    const room = new Room(code, opts.world, now());
+    adopt(room);
     return room;
   }
 
@@ -110,15 +148,16 @@ export function createApp(opts: AppOptions): App {
     map.set(member.id, ws);
     sessions.set(ws, { room, member });
     // Snapshot first, then mark connected so everyone (including this socket) gets the roster.
+    const screen = room.screen();
     send(ws, {
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
       you: { memberId: member.id, token: member.token, name: member.name },
-      room: room.view(now()),
-      match: room.matchStatic(),
-      frame: room.frame(),
+      room: room.view(now(), member.id),
+      match: screen.match,
+      frame: screen.frame,
     });
-    if (member.connected) broadcast(room, { type: 'room', room: room.view(now()) });
+    if (member.connected) broadcastRoom(room);
     else room.setConnected(member.id, true, now());
   }
 
@@ -137,7 +176,7 @@ export function createApp(opts: AppOptions): App {
     }
     if (msg.type === 'join_room' || msg.type === 'resume') {
       if (typeof msg.code !== 'string') throw new RoomError('bad_request', 'Enter a room code.');
-      const room = rooms.get(normalizeRoomCode(msg.code));
+      const room = findRoom(normalizeRoomCode(msg.code));
       if (!room) throw new RoomError('room_not_found', 'That room does not exist any more.');
       if (msg.type === 'join_room') {
         if (typeof msg.name !== 'string') throw new RoomError('bad_request', 'Enter a display name.');
@@ -192,6 +231,7 @@ export function createApp(opts: AppOptions): App {
   const tickTimer = setInterval(() => {
     const t = now();
     for (const room of rooms.values()) room.advance(t);
+    flush();
   }, 1000 / TICKS_PER_SECOND);
 
   const heartbeat = setInterval(() => {
@@ -208,6 +248,7 @@ export function createApp(opts: AppOptions): App {
   const sweep = setInterval(() => {
     const t = now();
     for (const [code, room] of rooms) {
+      // With a store the save stays on disk; this only frees memory.
       if (room.connectedCount() === 0 && t - room.lastActiveMs > EMPTY_ROOM_TTL_MS) {
         rooms.delete(code);
         sockets.delete(room);
@@ -266,6 +307,8 @@ export function createApp(opts: AppOptions): App {
         clearInterval(tickTimer);
         clearInterval(heartbeat);
         clearInterval(sweep);
+        for (const room of rooms.values()) unsaved.add(room);
+        flush();
         for (const ws of wss.clients) ws.terminate();
         wss.close(() => server.close(() => done()));
       }),

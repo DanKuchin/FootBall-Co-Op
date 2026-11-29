@@ -244,6 +244,12 @@ export class Connection {
         case 'frame':
           this.acceptFrame(msg.frame);
           break;
+        case 'match':
+          // A new eleven, or a clip starting or ending on the TV.
+          this.lastFrame = null;
+          this.set({ match: msg.match });
+          this.acceptFrame(msg.frame);
+          break;
         case 'ping':
           for (const fn of this.pingListeners) fn(msg.ping);
           break;

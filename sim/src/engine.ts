@@ -163,6 +163,7 @@ export function createMatch(def: PassageDef): MatchState {
       pendingLineHeight: null,
       adoptAtTick: 0,
       immuneUntilTick: 0,
+      dist: 0,
     });
   }
   const s: MatchState = {
@@ -190,6 +191,7 @@ export function createMatch(def: PassageDef): MatchState {
       lofted: false,
       through: false,
       cross: false,
+      markerIdx: -1,
       aerialDone: false,
       shot: null,
       noTouchIdx: -1,
@@ -658,7 +660,7 @@ function tryTackles(s: MatchState, ev: SimEvent[]): void {
 type Option =
   | { kind: 'shoot'; score: number }
   | { kind: 'dribble'; score: number }
-  | { kind: 'pass'; score: number; to: number; x: number; y: number; through: boolean; speed: number; loft?: boolean; cross?: boolean };
+  | { kind: 'pass'; score: number; to: number; x: number; y: number; through: boolean; speed: number; loft?: boolean; cross?: boolean; marker?: number };
 
 function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const b = s.ball;
@@ -684,6 +686,8 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const oppBase = teamStart(other(team));
   const oppKeeper = s.players[oppBase]!;
   const defDelay = recoveryDelay(def, other(team));
+  // A side set up to break looks for the early ball forward.
+  const direct = def[team].counter ? 0.5 : 0;
 
   // The forward a long ball is aimed at: central, and good in the air.
   let targetMan = base + 10;
@@ -707,7 +711,7 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     const nearGoal = lx(team, tx) > L - 32;
     let score = -1;
     if (isKeeper) score = rnd(s) < 0.55 ? 9 : -1;
-    else if (d > 30) score = 0.75 + rnd(s) * 0.6 + (pressure < 3 ? 0.4 : 0) + (nearGoal ? 0.3 : 0);
+    else if (d > 30) score = 0.75 + rnd(s) * 0.6 + (pressure < 3 ? 0.4 : 0) + (nearGoal ? 0.3 : 0) + direct * 0.5;
     if (score > 0) options.push({ kind: 'pass', score, to: targetMan, x: tx, y: ty, through: false, speed: 23, loft: true });
   }
 
@@ -759,6 +763,8 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
         rnd(s) * 0.5;
       if (lane < 1.3) score -= 1.5;
       else if (lane < 2.2) score -= 0.6;
+      // A side that has worked on playing out turns down the pass that might be cut out.
+      if (lane < 3.2) score -= (1 - (def[team].passError ?? 1)) * 1.6;
       if (isKeeper) score += 0.3;
       options.push({ kind: 'pass', score, to: j, x: rx, y: ry, through: false, speed: clamp(9 + d * 0.5, 11, 23) });
     }
@@ -793,9 +799,17 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
         if (dBall <= 42) {
           const tRun = dist(q.x, q.y, tx, ty) / (jd.pace * 0.95);
           let tDef = Infinity;
+          let marker = -1;
+          let markerDist = Infinity;
           for (let k = oppBase + 1; k < oppBase + 11; k++) {
-            const t = dist(s.players[k]!.x, s.players[k]!.y, tx, ty) / playerDef(def, k).pace + 0.25 + defDelay;
+            const dk = dist(s.players[k]!.x, s.players[k]!.y, tx, ty);
+            const t = dk / playerDef(def, k).pace + 0.25 + defDelay;
             if (t < tDef) tDef = t;
+            // The race belongs to the defender whose channel the ball is played into.
+            if (playerDef(def, k).line === 'def' && dk < markerDist) {
+              markerDist = dk;
+              marker = k;
+            }
           }
           const tKeeper = dist(oppKeeper.x, oppKeeper.y, tx, ty) / 6.5 + 0.3;
           const tBall = dBall / 20;
@@ -803,7 +817,7 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
           const lane = laneClearance(s, team, p.x, p.y, tx, ty, 0.08, 0.85);
           if (lane >= 1.6 && margin > 0.2) {
             const speed = clamp(dBall / Math.max(tRun * 0.9, 0.5), 12, 22);
-            options.push({ kind: 'pass', score: 1.0 + margin * 0.6 + rnd(s) * 0.5, to: j, x: tx, y: ty, through: true, speed });
+            options.push({ kind: 'pass', score: 1.0 + direct + margin * 0.6 + rnd(s) * 0.5, to: j, x: tx, y: ty, through: true, speed, marker });
           }
         }
       }
@@ -853,7 +867,7 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
 
   // Pass: a little error, more under pressure and over distance.
   const d0 = dist(p.x, p.y, choice.x, choice.y);
-  const err = (rnd(s) - rnd(s)) * (0.035 + (pressure < 3 ? 0.05 : 0) + d0 * 0.001);
+  const err = (rnd(s) - rnd(s)) * (0.035 + (pressure < 3 ? 0.05 : 0) + d0 * 0.001) * (def[team].passError ?? 1);
   const ang = Math.atan2(choice.y - p.y, choice.x - p.x) + err;
   const tx = clamp(p.x + Math.cos(ang) * d0, 1, L - 1);
   const ty = clamp(p.y + Math.sin(ang) * d0, 1, W - 1);
@@ -867,11 +881,12 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   b.lofted = d > 30 || !!choice.loft;
   b.through = choice.through;
   b.cross = !!choice.cross;
+  b.markerIdx = choice.through ? (choice.marker ?? -1) : -1;
   b.aerialDone = false;
   b.shot = null;
   // A disorganised line is slow to turn when the ball goes in behind it.
   if (choice.through) s.reactFromTick = s.tick + secs(defDelay);
-  ev.push({ type: 'pass', tick: s.tick, from: me, to: choice.to, through: choice.through, lofted: b.lofted, cross: b.cross });
+  ev.push({ type: 'pass', tick: s.tick, from: me, to: choice.to, through: choice.through, lofted: b.lofted, cross: b.cross, marker: b.markerIdx });
 }
 
 // ----------------------------------------------------------------- movement
@@ -895,9 +910,13 @@ export function shapeTarget(def: PassageDef, s: MatchState, idx: number): Target
 
   let line: number;
   if (inPoss) {
-    line = clamp(bx - P.possBehind, P.possMin, P.possMax);
+    // Rest defence: keep the back line a few metres deeper so a break has less grass to run into.
+    const rest = def[team].restDefence ? 1 : 0;
+    line = clamp(bx - P.possBehind - rest * 6, P.possMin, P.possMax - rest * 9);
   } else {
-    line = P.min + (P.max - P.min) * clamp((bx - P.ballLow) / (P.ballHigh - P.ballLow), 0, 1);
+    // A side drilled in rest defence does not step back up the moment the ball is lost.
+    const cover = def[team].restDefence ? 9 : 0;
+    line = P.min + (P.max - cover - P.min) * clamp((bx - P.ballLow) / (P.ballHigh - P.ballLow), 0, 1);
     // Never leave the ball behind you: get goal-side.
     if (bx < line + 3 && s.tick >= s.reactFromTick) line = Math.max(6, bx - 3);
   }
@@ -930,6 +949,8 @@ export function shapeTarget(def: PassageDef, s: MatchState, idx: number): Target
   x += Math.sin(s.tick * 0.021 + idx * 1.7) * 0.7;
   y += Math.cos(s.tick * 0.017 + idx * 2.3) * 0.7;
 
+  // A side that breaks leaves its forwards on the halfway line, in their own half, waiting.
+  if (!inPoss && d.line === 'fwd' && def[team].counter) x = clamp(Math.max(x, 48), 2, 51.5);
   if (s.restart?.kind === 'kickoff') x = Math.min(x, s.restart.team === team ? 51 : 42);
 
   return { x: lx(team, clamp(x, 2, L - 2)), y: ly(team, clamp(y, 2, W - 2)), effort: 0.8 };
@@ -1012,6 +1033,7 @@ function movePlayers(def: PassageDef, s: MatchState): void {
     }
     p.vx += ax;
     p.vy += ay;
+    p.dist += Math.hypot(p.vx, p.vy) * DT;
     p.x = clamp(p.x + p.vx * DT, 0.5, L - 0.5);
     p.y = clamp(p.y + p.vy * DT, 0.5, W - 0.5);
   }

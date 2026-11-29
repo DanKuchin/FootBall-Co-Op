@@ -1,9 +1,10 @@
 # Co-op Football Management
 
 A browser game where two to four friends run a football club by vote. This
-build is the opening decision of the rescue: a rival bids for the captain, each
-friend runs a department with its own evidence, the board votes, and the
-back line it chose then defends a dangerous four-minute spell.
+build is the first week of the rescue: a rival bids for the captain, each
+friend runs a department with its own evidence, the board votes, the back line
+it chose plays Tuesday's match, and then the board picks the team and the
+training for a very different opponent on Saturday.
 
 ## Run it
 
@@ -33,8 +34,9 @@ reports.
 Saves are written to `data/saves.db` (set `DATA_DIR` to move it). A room comes
 back from its save when a member returns after a server restart.
 
-For a quick look, `FC_DEADLINE_SEC` and `FC_PASSAGE_SEC` shorten the meeting
-and the spell, for example `FC_PASSAGE_SEC=60 npm run dev`.
+For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
+the meeting, the spells and the club day, for example
+`FC_PASSAGE_SEC=60 npm run dev`.
 
 For a private deployment, run `npm run build` and `npm start` behind any HTTPS
 proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
@@ -53,8 +55,19 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    really wanted to buy from gives its answer, which is not known before.
 4. **The match.** The eleven follows from the decisions. The board can vote
    live to drop or push the defensive line, and anyone can point at the pitch.
-5. **The review.** The result is traced back to the votes: who proposed what,
-   who played because of it, and how he did.
+5. **The review.** One column is what the votes caused (who was sold, who
+   played, what was instructed, and who proposed it). The other is what then
+   happened, as counts, with no claim about why. The match's key moments can be
+   put back on the TV for everyone, so the board can argue about them.
+6. **Thursday.** The eleven, the money and any promise carry over. Each
+   department has one short item. The physio reports on tired legs. The board
+   can vote to change a centre-back, choose one training focus (recovery, rest
+   defence or playing out), and hand in the team sheet. A promise coming due
+   shows its exact terms in every vote that affects it, and keeping or breaking
+   it is recorded with the player's response.
+7. **Saturday.** Northgate sit deep and leave two quick forwards on halfway.
+   Pace at the back and where the line stands when we lose the ball matter far
+   more than they did on Tuesday.
 
 ## Layout
 
@@ -68,10 +81,18 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 | `playtest/` | Scripted four-person session for checking a build |
 
 The server owns the truth. Browsers send intentions and render confirmed
-state. The reports are not written by hand: `server/src/insights.ts` plays the
-upcoming spell with each centre-back and the reports quote those numbers. A
-player the club has barely seen gets fewer runs, so his report is honestly
-less certain. Clips are sequences that happened in those runs.
+state.
+
+The staff only know what has already been played. `server/src/insights.ts`
+simulates past matches: our December spells against other opponents, each
+transfer target at his own club, and each opponent against a typical side.
+Reports lead with one sentence and give counts underneath ("won 14 of 22
+contested headers"), with how many spells they rest on. Nobody has seen a
+target in our back four, and the reports say so. Playing the upcoming
+fixtures with each option is a developer tool only (`npm run sim:stats`).
+
+A clip is a match plus a time range: the simulation is deterministic, so a
+moment is shown by playing the match back to it.
 
 All art is generated in code. The interface uses two self-hosted pixel fonts
 (Silkscreen and Pixelify Sans, both under the SIL Open Font License).
@@ -87,35 +108,50 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
 - The meeting clock only runs while someone is in the room.
 - An approved tactical instruction reaches the simulation once. Players react
   individually; an organised back line reacts faster.
-- Decisions, votes, promises, money, the eleven and the match in progress are
-  saved, and survive a server restart.
+- A selection or training vote on Thursday changes Saturday's eleven and how it
+  plays. A team sheet handed in without the promised player breaks the promise.
+- Decisions, votes, promises, money, both elevens, both matches and the club
+  day in progress are saved, and survive a server restart.
 
 ## What the football models
 
 Shape by line height, pressing, tackles, passes to feet, balls in behind,
 long balls and crosses with contested headers, shots, and simple restarts.
 A centre-back's pace, heading and organisation each change something you can
-see and count. There are no fouls, corners or substitutions, and offside is
-handled by players not passing to a teammate in an offside position.
+see and count, including how often a ball is played in behind into his channel
+and how often he loses that race. A counter-attacking opponent keeps its
+forwards on halfway. Tired legs cost pace. There are no fouls, corners or
+substitutions, and offside is handled by players not passing to a teammate in
+an offside position.
 
 ## Playtest script
 
-`playtest/four-friends.cjs` plays a session as four people on four screen
+`playtest/four-friends.cjs` plays the whole week as four people on four screen
 sizes, including a newcomer who never picks a department and someone who
-arrives mid-meeting and later refreshes. It checks what an observer would look
-for and saves what each person saw.
+arrives mid-meeting and later refreshes. It is the regression check: run it
+against `FC_PASSAGE_SEC=60 npm run dev` and it takes about four minutes.
 
 ```bash
 node playtest/four-friends.cjs
 ```
 
-It needs the dev server running and Playwright with Chromium available; it is
-not installed by `npm install`.
+`playtest/two-seats.cjs` plays the week as two people at normal speed, each
+holding two departments and reading at a fixed pace before speaking or voting.
+It times how long each takes to have a recommendation and prints what Tuesday
+changed about Saturday's selection. It takes about fifteen minutes.
+
+```bash
+node playtest/two-seats.cjs
+```
+
+Both need a running server and Playwright with Chromium available; Playwright
+is not installed by `npm install`.
 
 ## Not built yet
 
-- Fixture two, training, fitness and the wider calendar.
-- Private conversations with players, and promises with consequences beyond
-  the next eleven.
+- Selection beyond the two centre-back places, substitutions, and a calendar
+  beyond this week.
+- Private conversations with players, and consequences of a broken promise
+  beyond the recorded response.
 - The walkable boardroom and voice.
 - Private replay tools for the analyst beyond the two authored clip searches.

@@ -1,24 +1,38 @@
 import { TICKS_PER_SECOND, type MatchFrame, type MatchStatic, type TeamId, type TeamView } from '@fc/shared';
-import { runPassage, toFrame, type PassageDef, type SimEvent, type TeamDef } from '@fc/sim';
+import { elevenFrom, hostEleven, runPassage, toFrame, type PassageDef, type PlayerDef, type SimEvent, type TeamDef } from '@fc/sim';
 import { passageFor } from './club';
 import { type RescueScenario } from './scenario';
 
-// What the staff "know" before the vote. Nothing here is written by hand: the
-// numbers come from playing the upcoming passage with each centre-back, and
-// the clips are sequences that really happened in those runs. A player the
-// club has barely seen gets fewer runs, so his numbers are honestly shakier.
+// What the staff have actually seen. Every number here comes from matches
+// that have already been played: our own December spells against other
+// opponents, and the transfer targets playing for their own clubs. Nobody has
+// watched the upcoming fixtures, and nobody has seen a target in our back
+// four. A player who has been watched less has shakier numbers, honestly.
+//
+// (Playing the upcoming fixtures with each option is a developer tool:
+// `npm run sim:stats`. It is deliberately not available to the board.)
 
-export interface Sample {
-  runs: number;
+export interface Watch {
+  spells: number;
+  /** The watched player's own headers. */
   headersWon: number;
   headersLost: number;
+  /** Balls played in behind into his channel, how many he lost, and what those chances were worth. */
+  racesFaced: number;
+  racesLost: number;
+  raceValue: number;
+  /** What the opposing side did as a whole. */
   behindTried: number;
-  behindCompleted: number;
+  behindReached: number;
+  crosses: number;
+  longBalls: number;
   thirdEntries: number;
-  boxEntries: number;
-  shotsAgainst: number;
-  xgAgainst: number;
-  xgFor: number;
+  shots: number;
+  valueAgainst: number;
+  valueFor: number;
+  /** The opposing side's headers, all over the pitch. */
+  theirHeadersWon: number;
+  theirHeadersLost: number;
 }
 
 export interface Clip {
@@ -28,14 +42,25 @@ export interface Clip {
 }
 
 export interface Insights {
-  /** By centre-back id, then line height. */
-  byPlayer: Record<string, { high: Sample; deep: Sample }>;
+  /** Our December spells with the captain, on the high line we actually played. */
+  captainHigh: Watch;
+  /** The few spells we spent defending deep. */
+  captainDeep: Watch;
+  /** The academy centre-back's senior minutes. */
+  successor: Watch;
+  /** The firm target, watched at his own club. */
+  firm: Watch;
+  /** The preferred target, watched abroad. */
+  lead: Watch;
+  /** The two opponents of the week, watched against a typical side. */
+  castleton: Watch;
+  northgate: Watch;
   clips: Clip[];
   /** The eleven the clips were recorded with. */
   clipStatic: MatchStatic;
 }
 
-export const DEFAULT_RUNS = { captain: 30, firm: 30, lead: 10, successor: 5 };
+export type WatchPlan = RescueScenario['archive']['runs'];
 
 export function toStatic(def: PassageDef): MatchStatic {
   const team = (id: TeamId, t: TeamDef): TeamView => ({
@@ -56,45 +81,64 @@ export function toStatic(def: PassageDef): MatchStatic {
   };
 }
 
-function sample(def: PassageDef, slot: number, line: 'high' | 'deep', runs: number, seedBase: number): Sample {
-  const t: Sample = { runs, headersWon: 0, headersLost: 0, behindTried: 0, behindCompleted: 0, thirdEntries: 0, boxEntries: 0, shotsAgainst: 0, xgAgainst: 0, xgFor: 0 };
-  for (let r = 0; r < runs; r++) {
+const emptyWatch = (): Watch => ({
+  spells: 0,
+  headersWon: 0,
+  headersLost: 0,
+  racesFaced: 0,
+  racesLost: 0,
+  raceValue: 0,
+  behindTried: 0,
+  behindReached: 0,
+  crosses: 0,
+  longBalls: 0,
+  thirdEntries: 0,
+  shots: 0,
+  valueAgainst: 0,
+  valueFor: 0,
+  theirHeadersWon: 0,
+  theirHeadersLost: 0,
+});
+
+/** Watch `spells` spells, spread across the given matches, and count what the player in `slot` did. */
+function watch(matches: PassageDef[], slot: number, line: 'high' | 'deep', spells: number, seedBase: number): Watch {
+  const w = emptyWatch();
+  for (let r = 0; r < spells; r++) {
+    const def = matches[r % matches.length]!;
     const { stats } = runPassage(def, { seed: seedBase + r * 7919, line });
-    t.headersWon += stats.headers[slot]?.won ?? 0;
-    t.headersLost += stats.headers[slot]?.lost ?? 0;
-    t.behindTried += stats.away.throughAttempts;
-    t.behindCompleted += stats.away.throughCompleted;
-    t.thirdEntries += stats.away.thirdEntries;
-    t.boxEntries += stats.away.boxEntries;
-    t.shotsAgainst += stats.away.shots;
-    t.xgAgainst += stats.away.xg;
-    t.xgFor += stats.home.xg;
+    w.spells++;
+    w.headersWon += stats.headers[slot]?.won ?? 0;
+    w.headersLost += stats.headers[slot]?.lost ?? 0;
+    w.racesFaced += stats.races[slot]?.faced ?? 0;
+    w.racesLost += stats.races[slot]?.lost ?? 0;
+    w.raceValue += stats.races[slot]?.xg ?? 0;
+    w.behindTried += stats.away.throughAttempts;
+    w.behindReached += stats.away.throughCompleted;
+    w.crosses += stats.away.crosses;
+    w.longBalls += stats.away.longBalls;
+    w.thirdEntries += stats.away.thirdEntries;
+    w.shots += stats.away.shots;
+    w.valueAgainst += stats.away.xg;
+    w.valueFor += stats.home.xg;
+    w.theirHeadersWon += stats.away.headersWon;
+    w.theirHeadersLost += stats.away.headersLost;
   }
-  return t;
+  return w;
 }
 
 /** Find a moment in a past match and cut the seconds around it. */
-function findClip(
-  def: PassageDef,
-  seedBase: number,
-  id: string,
-  title: string,
-  wanted: (e: SimEvent) => boolean,
-): Clip | null {
+function findClip(matches: PassageDef[], seedBase: number, id: string, title: string, wanted: (e: SimEvent) => boolean): Clip | null {
   const before = 5 * TICKS_PER_SECOND;
   const after = 6 * TICKS_PER_SECOND;
   for (let r = 0; r < 60; r++) {
-    const seed = seedBase + 1_000_003 + r * 104_729;
+    const run = { ...matches[0]!, seed: seedBase + 1_000_003 + r * 104_729 };
     const frames: MatchFrame[] = [];
     let hitTick = -1;
-    const run = { ...def, seed };
     runPassage(run, {
       line: 'high',
       onTick: (s, events) => {
         if (s.tick % 2 === 0) frames.push(toFrame(run, s, 0));
-        if (hitTick < 0 && s.tick > before) {
-          if (events.some(wanted)) hitTick = s.tick;
-        }
+        if (hitTick < 0 && s.tick > before && events.some(wanted)) hitTick = s.tick;
       },
     });
     if (hitTick < 0) continue;
@@ -104,27 +148,37 @@ function findClip(
   return null;
 }
 
-export function computeInsights(sc: RescueScenario, runs = DEFAULT_RUNS): Insights {
+export function computeInsights(sc: RescueScenario, plan: WatchPlan = sc.archive.runs): Insights {
   const slot = sc.xi.indexOf(sc.captainId);
-  const seedBase = sc.passage.seed + 500_009; // staff watched other matches, not the one about to be played
-  const options: Array<[string, number]> = [
-    [sc.captainId, runs.captain],
-    [sc.firm.player.id, runs.firm],
-    [sc.lead.player.id, runs.lead],
-    [sc.successorId, runs.successor],
-  ];
-  const byPlayer: Insights['byPlayer'] = {};
-  for (const [id, n] of options) {
-    const xi = sc.xi.map((p) => (p === sc.captainId ? id : p));
-    const def = passageFor(sc, xi, id === sc.captainId ? sc.captainId : sc.viceCaptainId);
-    byPlayer[id] = { high: sample(def, slot, 'high', n, seedBase), deep: sample(def, slot, 'deep', n, seedBase) };
-  }
+  const seedBase = sc.passage.seed + 500_009;
+  const past = sc.archive.opponents.map(elevenFrom);
 
-  const base = passageFor(sc, sc.xi, sc.captainId);
+  /** Our eleven in December, with `cb` in the captain's place. */
+  const ours = (cb: string) =>
+    past.map((opp) => ({ ...passageFor(sc, 1, sc.xi.map((p) => (p === sc.captainId ? cb : p)), cb === sc.captainId ? cb : sc.viceCaptainId), away: opp, title: `December: ${opp.name}` }));
+  /** A target at his own club: an ordinary side around him. */
+  const atHisClub = (club: string, player: PlayerDef) =>
+    past.map((opp) => ({ ...passageFor(sc, 1, sc.xi, sc.captainId), home: hostEleven(club, club.slice(0, 3).toUpperCase(), player), away: opp }));
+  /** An opponent of ours, watched against an ordinary side. */
+  const typical: PlayerDef = { number: 5, name: 'Typical', line: 'def', y: 27, pace: 7.2, reaction: 1.5, aerial: 0.55, organisation: 0.4 };
+  const visiting = (fixture: 1 | 2) => [{ ...passageFor(sc, fixture, sc.xi, sc.captainId), home: hostEleven('A typical side', 'TYP', typical) }];
+
+  const decemberWithCaptain = ours(sc.captainId);
   const clips: Clip[] = [];
-  const header = findClip(base, seedBase, 'header', 'December: the captain wins the first header', (e) => e.type === 'aerial' && e.won === slot);
+  const header = findClip(decemberWithCaptain, seedBase, 'header', 'December: the captain wins the first header', (e) => e.type === 'aerial' && e.won === slot);
   if (header) clips.push(header);
-  const behind = findClip(base, seedBase, 'behind', 'December: caught by a ball in behind', (e) => e.type === 'received' && e.through && e.by >= 11);
+  const behind = findClip(decemberWithCaptain, seedBase, 'behind', 'December: caught by a ball in behind', (e) => e.type === 'received' && e.through && e.by >= 11);
   if (behind) clips.push(behind);
-  return { byPlayer, clips, clipStatic: toStatic(base) };
+
+  return {
+    captainHigh: watch(decemberWithCaptain, slot, 'high', plan.captainHigh, seedBase),
+    captainDeep: watch(decemberWithCaptain, slot, 'deep', plan.captainDeep, seedBase + 11),
+    successor: watch(ours(sc.successorId), slot, 'high', plan.successor, seedBase + 23),
+    firm: watch(atHisClub(sc.firm.from, sc.firm.player), 2, 'high', plan.firm, seedBase + 37),
+    lead: watch(atHisClub(sc.lead.from, sc.lead.player), 2, 'high', plan.lead, seedBase + 41),
+    castleton: watch(visiting(1), 2, 'high', plan.opponent, seedBase + 53),
+    northgate: watch(visiting(2), 2, 'high', plan.opponent, seedBase + 67),
+    clips,
+    clipStatic: toStatic(decemberWithCaptain[0]!),
+  };
 }

@@ -2,7 +2,7 @@
 // observer would: four separate browsers and screen sizes, people who arrive
 // late, skim, disagree, point at the pitch and refresh.
 //
-//   FC_PASSAGE_SEC=60 npm run dev    (in another terminal; the short passage keeps this to about two minutes)
+//   FC_PASSAGE_SEC=60 npm run dev    (in another terminal; short spells keep this to about four minutes)
 //   node playtest/four-friends.cjs   (needs Playwright with Chromium available)
 //
 // Options (environment): BASE=http://localhost:5173  OUT=playtest/out
@@ -127,10 +127,11 @@ const check = (name, ok, detail = '') => {
   check('the defence everyone sees now has the academy player in it', r.lineup[2].name === 'Reyes');
 
   await propose(ben, 'Promise Reyes a start');
-  await vote(ana, 'no');
-  await vote(cy, 'no');
+  await vote(cy, 'yes');
+  await vote(di, 'yes');
   await settled(ben, 'Promise Reyes a start');
-  check('a promise the board rejects is not made', (await room(ben)).promises.length === 0);
+  r = await room(ben);
+  check('the promise is recorded with its terms and is for Saturday, not tonight', r.promises.length === 1 && r.promises[0].status === 'due' && r.lineup[3].name === 'Brennan', r.promises[0] && r.promises[0].terms);
 
   await propose(cy, 'Sign Maddox from Ravensworth');
   await vote(ana, 'yes');
@@ -176,20 +177,79 @@ const check = (name, ok, detail = '') => {
   await shot(ana, '11-ana-line-dropping.png');
 
   await di.page.getByTestId('review').waitFor({ timeout: 400000 });
-  say('The passage ends');
+  say('The first match ends');
   await sleep(500);
   await shot(di, '12-di-review-small-screen.png');
   await shot(ana, '13-ana-review.png');
-  const text = await ana.page.getByTestId('review').innerText();
-  check('the review names the vote that sold the captain and who proposed it', /The board sold Hallam \(3–1, proposed by Ana\)/.test(text));
-  check('the review says who played instead and how he did in the air', /signed Maddox \(3–0, proposed by Cy\)/.test(text) && /Maddox (won \d+ of \d+ headers|was not asked)/.test(text));
-  check('the review ties the tactical vote to its proposer', /drop defensive line \(proposed by Ben\)/i.test(text));
+  let review = (await room(ana)).review;
+  check('the review lists what the votes caused, with proposers', review.decided[0] === 'The board sold Hallam (3–1, proposed by Ana).' && /signed Maddox \(3–0, proposed by Cy\)/.test(review.decided[1]), review.decided.join(' | '));
+  check('what happened is kept apart and makes no claim about Hallam', review.happened.length >= 2 && !/Hallam|usually|because/i.test(review.happened.join(' ')), review.happened[0]);
+  if (review.incidents.length) {
+    await di.page.locator('.incidents button').first().click();
+    await ana.page.locator('.clip-tag').waitFor();
+    say(`Di replays a moment for everyone: ${review.incidents[0].clock} ${review.incidents[0].text}`);
+    await sleep(3000);
+    await shot(ana, '14-ana-watches-incident.png');
+    check('a moment from the match can be put back on everyone\'s TV', (await ben.page.locator('.clip-tag').count()) === 1);
+    await ana.page.waitForFunction(() => !window.__fc.getState().room.tv, null, { timeout: 30000 });
+  }
+
+  // --- Thursday: the ten minutes between fixtures ---------------------------------------
+  await ana.page.getByRole('button', { name: /On to Thursday/ }).click();
+  await cy.page.getByTestId('meeting-clock').waitFor();
+  say('Ana moves the board on to Thursday');
+  await sleep(700);
+  const desks = await Promise.all(everyone.map(room));
+  check('each of the four has exactly one item on their desk', desks.every((d) => d.desk.length === 1), desks.map((d) => d.desk.map((c) => c.id).join('+')).join(' '));
+  check('the eleven, the money and the promise carried over', desks[0].lineup[2].name === 'Maddox' && desks[0].finance.cashK === 5400 && desks[0].promises[0].status === 'due');
+  check('the physio speaks in football terms, to everyone', desks[2].physio.some((l) => /Reyes: fresh, did not play on Tuesday/.test(l)), desks[2].physio[0]);
+  await shot(ben, '15-ben-thursday.png');
+  await shot(di, '16-di-thursday-small-screen.png', true);
+
+  await propose(di, 'Start Reyes instead of Brennan');
+  await cy.page.getByTestId('ballot').waitFor();
+  await sleep(400);
+  await shot(cy, '17-cy-selection-vote.png');
+  check('the selection vote shows the promise and what this choice does to it', await cy.page.getByText(/This selection keeps that promise/).first().isVisible());
+  await vote(ana, 'yes');
+  await vote(ben, 'no');
+  await cy.page.keyboard.press('n');
+  await settled(di, 'Start Reyes instead of Brennan');
+  check('a 2-2 split leaves the eleven as it was', (await room(di)).lineup[3].name === 'Brennan');
+
+  await propose(ben, 'Train rest defence');
+  await vote(ana, 'yes');
+  await vote(cy, 'yes');
+  await settled(ben, 'Train rest defence');
+  await propose(ana, 'Hand in the team sheet');
+  await cy.page.getByTestId('ballot').waitFor();
+  check('handing in the sheet says plainly that it breaks the promise', await cy.page.getByText(/NOT in this eleven: handing it in breaks the promise/).first().isVisible());
+  await vote(ben, 'yes');
+  await vote(cy, 'yes');
+  await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 20000 });
+  r = await room(ben);
+  check('the broken promise is recorded with the player\'s response', r.promises[0].status === 'broken' && /left out after being promised/.test(r.promises[0].detail));
+  await sleep(500);
+  await shot(ben, '18-ben-before-saturday.png');
+  check('Saturday is a different opponent', (await ben.page.evaluate(() => window.__fc.getState().match.away.name)) === 'Northgate');
+
+  // --- Saturday -------------------------------------------------------------------------
+  await ana.page.getByRole('button', { name: 'Kick off' }).click();
+  say('Ana kicks off against Northgate');
+  await sleep(9000);
+  await shot(cy, '19-cy-saturday-live.png');
+  await di.page.getByTestId('review').waitFor({ timeout: 400000 });
+  say('The second match ends');
+  await sleep(500);
+  await shot(ana, '20-ana-final-review.png');
+  review = (await room(ana)).review;
+  check('the final review names the unchanged eleven, the training vote and the broken promise', /changed nobody/.test(review.decided[0]) && /train rest defence \(3–0, proposed by Ben\)/.test(review.decided[1]) && /promise to Reyes was broken/.test(review.decided[2]), review.decided.join(' | '));
 
   // --- A refresh keeps everything -----------------------------------------------------
   await di.page.reload();
   await di.page.getByTestId('review').waitFor();
   const states = await Promise.all(everyone.map(room));
-  const same = states.every((s) => s.finance.cashK === 5400 && s.phase === 'review' && s.decisions.length === states[0].decisions.length && s.review.headline === states[0].review.headline);
+  const same = states.every((x) => x.finance.cashK === 5400 && x.phase === 'review' && x.fixture === 2 && x.decisions.length === states[0].decisions.length && x.review.headline === states[0].review.headline);
   check('after a refresh all four agree on the result, the money and the decisions', same, states[0].review.headline);
   check('no browser errors', problems.length === 0, problems.slice(0, 3).join(' | '));
 

@@ -24,6 +24,12 @@ export interface TeamDef {
   shortName: string;
   kit: KitView;
   lineHeight: LineHeight;
+  /** Sits in and breaks: forwards stay near halfway without the ball, and the first pass looks long. */
+  counter?: boolean;
+  /** Trained to guard the break: the back line holds a deeper cover position while the team has the ball. */
+  restDefence?: boolean;
+  /** Scales passing error (1 = normal; lower after work on playing out). */
+  passError?: number;
   /** Exactly 11, goalkeeper first. */
   players: PlayerDef[];
 }
@@ -56,6 +62,8 @@ export interface PlayerState {
   adoptAtTick: number;
   /** Cannot be tackled before this tick (just received or won the ball). */
   immuneUntilTick: number;
+  /** Metres covered so far. */
+  dist: number;
 }
 
 export type ShotOutcome = 'goal' | 'save' | 'wide';
@@ -79,6 +87,8 @@ export interface BallState {
   through: boolean;
   /** The ball in flight is a cross into the penalty area. */
   cross: boolean;
+  /** For a ball in behind: the defender who has to win the race to it, or -1. */
+  markerIdx: number;
   /** The header for this lofted ball has already been contested. */
   aerialDone: boolean;
   shot: ShotOutcome | null;
@@ -126,7 +136,7 @@ export interface MatchState {
 export type TurnoverCause = 'interception' | 'tackle' | 'loose' | 'save' | 'restart';
 
 export type SimEvent =
-  | { type: 'pass'; tick: number; from: number; to: number; through: boolean; lofted: boolean; cross: boolean }
+  | { type: 'pass'; tick: number; from: number; to: number; through: boolean; lofted: boolean; cross: boolean; marker: number }
   | { type: 'received'; tick: number; by: number; from: number; through: boolean }
   | { type: 'aerial'; tick: number; won: number; lost: number }
   | { type: 'entry'; tick: number; team: TeamId; zone: 'third' | 'box' }

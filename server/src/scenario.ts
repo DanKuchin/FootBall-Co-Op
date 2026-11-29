@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { ClubSheet, PassageSetup, SquadPlayer, TeamDef } from '@fc/sim';
+import type { ClubSheet, OpponentSpec, PassageSetup, SquadPlayer, TeamDef } from '@fc/sim';
 
 /** Authored content for the opening decision: the club, the bid and the options. */
 export interface RescueScenario {
@@ -33,6 +33,15 @@ export interface RescueScenario {
     player: SquadPlayer;
   };
   promise: { playerId: string };
+  /** Everyone who can play centre-back, for the selection between fixtures. */
+  centreBacks: string[];
+  /** The second match of the week and the club day before it. */
+  fixtureTwo: { title: string; opponent: TeamDef; passage: PassageSetup; daySec: number };
+  /** Past matches the staff's reports are drawn from. Never the upcoming fixtures. */
+  archive: {
+    opponents: OpponentSpec[];
+    runs: { captainHigh: number; captainDeep: number; successor: number; firm: number; lead: number; opponent: number };
+  };
 }
 
 export function loadScenario(file = 'captain-decision.v1.json'): RescueScenario {
@@ -46,8 +55,13 @@ export function loadScenario(file = 'captain-decision.v1.json'): RescueScenario 
   // Development knobs: shorten the meeting or the passage without editing content.
   const deadline = Number(process.env.FC_DEADLINE_SEC);
   const passage = Number(process.env.FC_PASSAGE_SEC);
+  const day = Number(process.env.FC_DAY_SEC);
   if (deadline > 0) sc.bid.deadlineSec = deadline;
-  if (passage > 0) sc.passage.durationSec = passage;
+  if (passage > 0) {
+    sc.passage.durationSec = passage;
+    sc.fixtureTwo.passage.durationSec = passage;
+  }
+  if (day > 0) sc.fixtureTwo.daySec = day;
   return sc;
 }
 

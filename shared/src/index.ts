@@ -32,13 +32,26 @@ export type TacticId = 'line.drop' | 'line.push';
  * Everything that needs a formal vote. Selling the captain and signing a
  * replacement are separate commitments on purpose.
  */
-export type ActionId = TacticId | 'bid.accept' | 'firm.sign' | 'lead.sign' | 'promise.make' | 'meeting.close';
+export type ActionId =
+  | TacticId
+  | 'bid.accept'
+  | 'firm.sign'
+  | 'lead.sign'
+  | 'promise.make'
+  | 'meeting.close'
+  | 'day.close'
+  | `train:${TrainingId}`
+  /** select:<player in>:<player out> */
+  | `select:${string}`;
+
+/** One focus for the week's training. Each changes something you can see in the next match. */
+export type TrainingId = 'recovery' | 'restDefence' | 'buildup';
 
 export type RoleId = 'recruitment' | 'tactics' | 'development' | 'analysis';
 export const ROLE_IDS: RoleId[] = ['recruitment', 'tactics', 'development', 'analysis'];
 
 /** lobby: taking seats. meeting: before the deadline. aftermath: after it. Then the match and its review. */
-export type RoomPhase = 'lobby' | 'meeting' | 'aftermath' | 'matchday' | 'review';
+export type RoomPhase = 'lobby' | 'meeting' | 'aftermath' | 'matchday' | 'review' | 'clubday';
 
 export type Instruction = { type: 'lineHeight'; team: TeamId; value: LineHeight };
 
@@ -120,6 +133,8 @@ export interface EvidenceCard {
   id: string;
   role: RoleId;
   title: string;
+  /** The one sentence worth saying out loud. The evidence sits underneath. */
+  headline: string;
   lines: string[];
   /** How much this rests on: shown so thin evidence reads as thin. */
   basis: string;
@@ -181,10 +196,16 @@ export interface LineupSlot {
 
 export interface ReviewView {
   headline: string;
-  /** What the decisions led to, in order. */
-  consequences: string[];
+  /** What the board's votes directly caused: who was sold, who played, what was instructed. */
+  decided: string[];
+  /** What then happened on the pitch. Observations only: the review does not say why. */
+  happened: string[];
+  /** Moments from this match that anyone can put on the TV. */
+  incidents: Array<{ clipId: string; clock: string; text: string }>;
   /** The football numbers behind it. */
   numbers: Array<{ label: string; ours: string; theirs: string }>;
+  /** What comes after this review. */
+  next: 'clubday' | 'end';
 }
 
 /** A member pointing at a spot on the pitch for everyone to see. Not stored. */
@@ -246,8 +267,21 @@ export interface RoomView {
   /** Evidence someone has put in front of the whole board. */
   table: SharedCard[];
   lineup: LineupSlot[];
+  /** Centre-backs at the club who are not in the eleven. */
+  bench: LineupSlot[];
+  /** Which match of the week this is about. */
+  fixture: 1 | 2;
+  /** The next opponent, for headings. */
+  opponentName: string;
+  /** The first match's result, once it has been played. */
+  lastResult: string | null;
+  /** The physio's assessments, once there is a match behind us. Everyone sees them. */
+  physio: string[];
+  /** The week's training focus, if the board has chosen one. */
+  training: string | null;
   decisions: DecisionView[];
-  promises: string[];
+  /** Promises the board has made, with their exact terms and where they stand. */
+  promises: Array<{ terms: string; status: 'due' | 'kept' | 'broken'; detail: string }>;
   /** A clip playing on the boardroom TV. */
   tv: { title: string; byId: string } | null;
   review: ReviewView | null;
@@ -327,6 +361,7 @@ export type ClientMessage =
   | { type: 'open_meeting' }
   | { type: 'share'; evidenceId: string }
   | { type: 'play_clip'; clipId: string }
+  | { type: 'next_day' }
   | { type: 'kick_off' }
   | { type: 'restart_passage' }
   | { type: 'ping'; x: number; y: number }

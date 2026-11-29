@@ -105,6 +105,7 @@ export function MeetingView({ state }: { state: ConnState }) {
   const online = state.status === 'online';
   const me = room.members.find((m) => m.id === you.memberId);
   const after = room.phase === 'aftermath';
+  const day = room.phase === 'clubday';
   const nameOf = (id: string) => room.members.find((m) => m.id === id)?.name ?? 'Someone';
   const onTable = new Set(room.table.map((t) => t.card.id));
   const myRoles = room.roles.filter((r) => me?.roles.includes(r.id));
@@ -115,12 +116,14 @@ export function MeetingView({ state }: { state: ConnState }) {
   return (
     <div className="meeting">
       <div className={`meeting-clock${urgent ? ' urgent' : ''}`} data-testid="meeting-clock">
-        <span className="eyebrow">{after ? 'After the deadline' : 'Before the deadline'}</span>
+        <span className="eyebrow">{day ? 'Thursday' : after ? 'After the deadline' : 'Before the deadline'}</span>
         <strong>{mmss(room.clockSecondsLeft ?? 0)}</strong>
         <span>
-          {after
-            ? 'until the meeting ends and the eleven is set.'
-            : 'until the offer for the captain and the firm deal both lapse. The clock stops if everyone leaves the room.'}
+          {day
+            ? `until the team sheet for ${room.opponentName} goes in as it stands. One place and one training focus are worth arguing about.`
+            : after
+              ? 'until the meeting ends and the eleven is set.'
+              : 'until the offer for the captain and the firm deal both lapse. The clock stops if everyone leaves the room.'}
         </span>
       </div>
 
@@ -148,25 +151,48 @@ export function MeetingView({ state }: { state: ConnState }) {
             </div>
           )}
 
-          <div className="deals">
-            {room.deals.map((d) => (
-              <Deal key={d.id} deal={d} />
-            ))}
-          </div>
+          {!day && (
+            <div className="deals">
+              {room.deals.map((d) => (
+                <Deal key={d.id} deal={d} />
+              ))}
+            </div>
+          )}
 
           <div className="finance" data-testid="finance">
+            {day && room.lastResult && <span>{room.lastResult}</span>}
             <span>
               Transfer funds <b>{money(room.finance.cashK)}</b>
             </span>
             <span>
               Wages <b>{money(room.finance.wageBillK)}</b> of {money(room.finance.wageBudgetK)} a week
             </span>
-            {room.promises.map((p) => (
-              <span key={p} className="promise">
-                Promise: {p}
+            {day && (
+              <span>
+                Training <b>{room.training ?? 'no focus chosen'}</b>
               </span>
-            ))}
+            )}
           </div>
+
+          {room.promises.map((p) => (
+            <article key={p.terms} className={`promise-card ${p.status}`} data-testid="promise">
+              <p className="report-dept">A promise {p.status === 'due' ? 'coming due' : p.status}</p>
+              <h4>{p.terms}</h4>
+              <p>{p.detail}</p>
+            </article>
+          ))}
+
+          {day && room.physio.length > 0 && (
+            <article className="report physio" data-testid="physio">
+              <p className="report-dept">The physio</p>
+              <h4>Legs after Tuesday</h4>
+              <ul>
+                {room.physio.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </article>
+          )}
 
           {room.table.length === 0 ? (
             <p className="empty-table">
@@ -192,23 +218,31 @@ export function MeetingView({ state }: { state: ConnState }) {
         </section>
 
         <section className="col">
-          <details className="intro" open={latecomer} data-testid="intro">
-            <summary>What is this meeting about?</summary>
-            {room.handover.map((p) => (
-              <p key={p}>{p}</p>
-            ))}
-            <p>
-              Read the reports on your desk, tell the others what matters, and put a proposal to a vote in the panel on
-              the right.
+          {day ? (
+            <p className="intro">
+              Each of you has one item. Say its first sentence out loud, then decide: does anyone want to change a
+              centre-back, and what do we train?
             </p>
-          </details>
+          ) : (
+            <details className="intro" open={latecomer} data-testid="intro">
+              <summary>What is this meeting about?</summary>
+              {room.handover.map((p) => (
+                <p key={p}>{p}</p>
+              ))}
+              <p>
+                Each report starts with the one sentence worth saying out loud. Tell the others, then put a proposal to
+                a vote in the panel on the right.
+              </p>
+            </details>
+          )}
           <h3 className="plate">Your desk</h3>
           <p className="muted small">Only you see these.</p>
-          {myRoles.map((r) => (
-            <p key={r.id} className="desk-q">
-              <b>{ROLE_SHORT[r.id]}:</b> {r.question}
-            </p>
-          ))}
+          {!day &&
+            myRoles.map((r) => (
+              <p key={r.id} className="desk-q">
+                <b>{ROLE_SHORT[r.id]}:</b> {r.question}
+              </p>
+            ))}
           {room.desk.map((card) => (
             <Report
               key={card.id}
@@ -237,7 +271,7 @@ export function MeetingView({ state }: { state: ConnState }) {
             {room.proposals.map((p) => (
               <div key={p.actionId} className="proposal">
                 <button
-                  className={`btn wide${p.actionId === 'meeting.close' ? '' : ' primary'}`}
+                  className={`btn wide${p.actionId === 'meeting.close' || p.actionId === 'day.close' || p.actionId.startsWith('train:') ? '' : ' primary'}`}
                   disabled={!online || !p.available}
                   title={p.terms}
                   onClick={() => connection.send({ type: 'propose', actionId: p.actionId })}
@@ -247,7 +281,9 @@ export function MeetingView({ state }: { state: ConnState }) {
                 {!p.available && <p className="muted small">{p.reason}</p>}
               </div>
             ))}
-            <p className="muted small">Selling and signing are separate votes. Doing nothing is allowed.</p>
+            <p className="muted small">
+              {day ? 'Hover a button for its exact terms. Changing nothing is allowed.' : 'Selling and signing are separate votes. Doing nothing is allowed.'}
+            </p>
           </section>
 
           {room.ballot && <BallotPaper ballot={room.ballot} members={room.members} />}
@@ -258,7 +294,7 @@ export function MeetingView({ state }: { state: ConnState }) {
             </p>
           )}
 
-          <Eleven lineup={room.lineup} title="Defence if we played now" />
+          <Eleven lineup={room.lineup} bench={room.bench} title={day ? `Defence for ${room.opponentName}` : 'Defence if we played now'} />
           <Minutes log={room.log} />
         </aside>
       </div>

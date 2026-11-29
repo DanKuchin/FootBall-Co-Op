@@ -1,4 +1,4 @@
-import { money, type ActionId } from '@fc/shared';
+import { money, type ActionId, type TrainingId } from '@fc/shared';
 import { buildPassage, type PassageDef } from '@fc/sim';
 import { playerById, type RescueScenario } from './scenario';
 
@@ -15,7 +15,15 @@ export interface ClubState {
   lead: 'unknown' | 'available' | 'gone' | 'signed' | 'expired';
   /** Decided when the save was created; nobody sees it before his club answers. */
   leadWillBeAvailable: boolean;
-  promiseMade: boolean;
+  /** The promise of a start in the second match: not made, made and due, then kept or broken. */
+  promise: 'none' | 'made' | 'kept' | 'broken';
+  /** What the player said when the promise was kept or broken. */
+  promiseResponse: string;
+  /** The week's training focus, chosen on the club day. */
+  training: TrainingId | null;
+  /** The club day between the fixtures: how long its clock has run and when the team sheet is due. */
+  dayMs: number;
+  dayClosesAtMs: number;
   /** How long the meeting clock has run. It only runs while someone is in the room. */
   meetingMs: number;
   deadlineAtMs: number;
@@ -40,7 +48,11 @@ export function newClub(sc: RescueScenario, roll: number): ClubState {
     firm: 'open',
     lead: 'unknown',
     leadWillBeAvailable: roll < sc.lead.chance,
-    promiseMade: false,
+    promise: 'none',
+    promiseResponse: '',
+    training: null,
+    dayMs: 0,
+    dayClosesAtMs: sc.fixtureTwo.daySec * 1000,
     meetingMs: 0,
     deadlineAtMs,
     leadNewsAtMs,
@@ -82,7 +94,7 @@ export function blocker(club: ClubState, sc: RescueScenario, action: ActionId): 
       if (club.lead === 'expired') return 'We left it too late.';
       return affordable(club, sc, sc.lead.feeK, sc.lead.wageK);
     case 'promise.make':
-      if (club.promiseMade) return 'The promise has already been made.';
+      if (club.promise !== 'none') return 'The promise has already been made.';
       if (!club.roster.includes(sc.promise.playerId)) return 'He is no longer at the club.';
       return '';
     case 'meeting.close':
@@ -121,7 +133,7 @@ export function commit(club: ClubState, sc: RescueScenario, action: ActionId): {
       club.ledger.push({ label: `${sc.lead.player.name} signed from ${sc.lead.from}`, amountK: -sc.lead.feeK });
       break;
     case 'promise.make':
-      club.promiseMade = true;
+      club.promise = 'made';
       break;
     case 'meeting.close':
       if (club.deadlinePassed) club.closesAtMs = club.meetingMs;
@@ -171,7 +183,7 @@ export interface Lineup {
   notes: Record<string, string>;
 }
 
-/** The eleven that follows from the board's decisions. */
+/** The eleven for the first match, which follows from the board's transfer decisions. */
 export function lineup(club: ClubState, sc: RescueScenario): Lineup {
   const xi = [...sc.xi];
   const notes: Record<string, string> = {};
@@ -190,28 +202,47 @@ export function lineup(club: ClubState, sc: RescueScenario): Lineup {
       notes[sc.successorId] = `Starts because ${captain.name} was sold and nobody was signed.`;
     }
   }
-  if (club.promiseMade && !xi.includes(sc.promise.playerId)) {
-    xi[xi.indexOf(sc.partnerId)] = sc.promise.playerId;
-    notes[sc.promise.playerId] = 'Starts because the board promised him this match.';
-  } else if (club.promiseMade) {
-    notes[sc.promise.playerId] = `${notes[sc.promise.playerId] ?? ''} The board also promised him this match.`.trim();
-  }
   const captainId = hasCaptain ? sc.captainId : sc.viceCaptainId;
   if (!hasCaptain) notes[sc.viceCaptainId] = `Takes the armband now ${captain.name} has gone.`;
   return { xi, captainId, notes };
 }
 
-export function passageFor(sc: RescueScenario, xi: string[], captainId: string): PassageDef {
+/** The passage for a fixture with a given eleven, and for the second match the week's fitness and training. */
+export function passageFor(
+  sc: RescueScenario,
+  fixture: 1 | 2,
+  xi: string[],
+  captainId: string,
+  extras: { freshness?: Record<string, number>; training?: TrainingId | null } = {},
+): PassageDef {
+  const two = fixture === 2;
   return buildPassage({
     id: sc.id,
     version: sc.version,
-    title: sc.title,
+    title: two ? sc.fixtureTwo.title : sc.title,
     club: sc.club,
     squad: [...sc.squad, sc.firm.player, sc.lead.player],
     baseXi: sc.xi,
     xi,
     captainId,
-    opponent: sc.opponent,
-    passage: sc.passage,
+    opponent: two ? sc.fixtureTwo.opponent : sc.opponent,
+    passage: two ? sc.fixtureTwo.passage : sc.passage,
+    freshness: extras.freshness,
+    training: extras.training === 'restDefence' ? { restDefence: true } : extras.training === 'buildup' ? { passError: 0.6 } : undefined,
   });
 }
+
+export const TRAINING: Record<TrainingId, { label: string; terms: string }> = {
+  recovery: {
+    label: 'Train for recovery',
+    terms: 'A light week. Tired legs get most of their pace back for Saturday. Nothing else is worked on.',
+  },
+  restDefence: {
+    label: 'Train rest defence',
+    terms: 'When we have the ball the back four holds a few metres deeper and does not step up the moment it is lost. Fewer runs in behind us; a little less support for the attack.',
+  },
+  buildup: {
+    label: 'Train playing out',
+    terms: 'Work on moving the ball through a packed defence: fewer passes given away, a little more created. Does nothing for tired legs or for the space behind us.',
+  },
+};

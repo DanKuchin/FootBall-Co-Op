@@ -1437,3 +1437,154 @@ input::placeholder {
     grid-template-columns: 1fr;
   }
 }
+
+/* ------------------------------------------- headline-first reports, club day */
+
+.report .headline {
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.report details summary {
+  cursor: pointer;
+  font-size: 15px;
+  color: #6a6072;
+}
+
+.report details ul {
+  margin-top: 5px;
+}
+
+.report.physio ul {
+  margin-top: 2px;
+}
+
+.promise-card {
+  background: var(--wood);
+  border: 3px solid var(--brass);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.25;
+}
+
+.promise-card h4 {
+  margin: 0;
+  font: 600 18px/1.2 var(--body);
+}
+
+.promise-card .report-dept {
+  color: var(--brass);
+}
+
+.promise-card.kept {
+  border-color: var(--yes);
+}
+
+.promise-card.broken {
+  border-color: var(--no);
+}
+
+.promise-card.broken .report-dept {
+  color: #ff9c96;
+}
+
+p.intro {
+  margin: 0;
+}
+
+.lineup li.benched {
+  opacity: 0.7;
+}
+
+.review-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  text-align: left;
+  max-width: 900px;
+  width: 100%;
+}
+
+.review-cols section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.happened {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.25;
+}
+
+.happened li {
+  padding-left: 14px;
+  position: relative;
+}
+
+.happened li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  background: #a9b0bd;
+}
+
+.incidents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+}
+
+.incidents .eyebrow {
+  width: 100%;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.saved {
+  color: #9fd356;
+}
+
+.clip-tag {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  background: rgba(11, 13, 18, 0.9);
+  border: 2px solid var(--brass);
+  padding: 4px 8px;
+  font-size: 15px;
+}
+
+@media (max-width: 900px) {
+  .review-cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The review is as tall as it needs to be, so its buttons are never cut off. */
+.screen.reviewing {
+  aspect-ratio: auto;
+  min-height: 320px;
+}
+
+.screen.reviewing .pitch-overlay.review {
+  position: relative;
+  inset: auto;
+  overflow: visible;
+  padding: 18px 20px 20px;
+}

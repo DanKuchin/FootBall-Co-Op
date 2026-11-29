@@ -97,21 +97,14 @@ describe('the club and the three paths', () => {
     expect(club.roster.filter((id) => id === sc.firm.player.id)).toHaveLength(1);
   });
 
-  it('a promise puts the academy player in the side', () => {
-    const kept = newClub(sc, 0);
-    commit(kept, sc, 'promise.make');
-    const withCaptain = lineup(kept, sc);
-    expect(withCaptain.xi[slot]).toBe(sc.captainId);
-    expect(withCaptain.xi[partnerSlot]).toBe(sc.promise.playerId);
-
-    const sold = newClub(sc, 0);
-    commit(sold, sc, 'bid.accept');
-    commit(sold, sc, 'firm.sign');
-    commit(sold, sc, 'promise.make');
-    const side = lineup(sold, sc);
-    expect(side.xi[slot]).toBe(sc.firm.player.id);
-    expect(side.xi[partnerSlot]).toBe(sc.promise.playerId);
-    expect(new Set(side.xi).size).toBe(11);
+  it('a promise is for Saturday: it is recorded but does not change the first eleven', () => {
+    const club = newClub(sc, 0);
+    expect(commit(club, sc, 'promise.make').ok).toBe(true);
+    expect(club.promise).toBe('made');
+    expect(commit(club, sc, 'promise.make').ok).toBe(false);
+    const side = lineup(club, sc);
+    expect(side.xi).toEqual(sc.xi);
+    expect(side.xi[partnerSlot]).toBe(sc.partnerId);
   });
 
   it('calling the deadline early moves everything up', () => {

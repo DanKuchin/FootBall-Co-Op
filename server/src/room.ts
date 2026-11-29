@@ -34,6 +34,7 @@ import {
   type RoomView,
   type TacticId,
   type TeamId,
+  type TrainingId,
   type VoteChoice,
 } from '@fc/shared';
 import {
@@ -43,15 +44,17 @@ import {
   emptyStats,
   kickOff,
   playerDef,
+  replayFrames,
   step,
   toFrame,
   type MatchState,
   type PassageDef,
   type PassageStats,
+  type TimedInstruction,
 } from '@fc/sim';
 import { castVote, expireBallot, openBallot, tally, type Ballot } from './ballot';
-import { advanceClock, blocker, commit, lineup, newClub, passageFor, settleClock, wageBill, type ClubEvent, type ClubState } from './club';
-import { ROLES } from './evidence';
+import { TRAINING, advanceClock, blocker, commit, lineup, newClub, passageFor, settleClock, wageBill, type ClubEvent, type ClubState } from './club';
+import { ROLES, buildDayEvidence } from './evidence';
 import { toStatic, type Insights } from './insights';
 import { playerById, type RescueScenario } from './scenario';
 import type { EvidenceCard } from '@fc/shared';
@@ -101,7 +104,35 @@ export interface RoomWorld {
   evidence: EvidenceCard[];
 }
 
+/** A moment in a match worth watching again. A clip of it is the match played back around `tick`. */
+interface Incident {
+  tick: number;
+  clock: string;
+  text: string;
+  /** Higher = more worth showing. */
+  rank: number;
+}
+
+/** Everything needed to replay a fixture exactly and to say what happened in it. */
+interface FixtureRecord {
+  fixture: 1 | 2;
+  xi: string[];
+  captainId: string;
+  freshness: Record<string, number>;
+  training: TrainingId | null;
+  instructions: TimedInstruction[];
+  incidents: Incident[];
+  stats: PassageStats;
+  score: { home: number; away: number };
+  /** Metres covered by each of our eleven, in order. */
+  distances: number[];
+  finished: boolean;
+}
+
+type Stage = 'meeting' | 'match1' | 'day' | 'match2';
+
 interface Decision {
+  stage: Stage;
   actionId: ActionId;
   label: string;
   passed: boolean;
@@ -113,7 +144,7 @@ interface Decision {
 
 /** Everything needed to bring a room back after the server restarts. */
 export interface RoomSave {
-  saveVersion: 1;
+  saveVersion: 2;
   code: string;
   scenarioId: string;
   scenarioVersion: number;
@@ -123,9 +154,13 @@ export interface RoomSave {
   /** The eleven and captain the current passage was built from. */
   xi: string[];
   captainId: string;
+  xiNotes: Record<string, string>;
+  fixture: 1 | 2;
+  records: FixtureRecord[];
+  freshness: Record<string, number>;
+  dayEvidence: EvidenceCard[];
   match: MatchState;
   run: number;
-  stats: PassageStats;
   instruction: ActiveInstructionView;
   shared: Array<{ evidenceId: string; byId: string }>;
   decisions: Decision[];
@@ -150,13 +185,20 @@ export class Room {
   club: ClubState;
   def: PassageDef;
   match: MatchState;
-  stats: PassageStats = emptyStats();
+  /** Which match of the week is next, being played, or under review. */
+  fixture: 1 | 2 = 1;
   /** Increments when the passage is rebuilt, so clients drop stale frames. */
   run = 1;
   lastActiveMs: number;
 
   private xi: string[];
   private captainId: string;
+  /** Why a player is in the eleven, by squad id. */
+  private xiNotes: Record<string, string> = {};
+  private records: FixtureRecord[] = [];
+  /** Pace multipliers for Saturday, from Tuesday's legs. */
+  private freshness: Record<string, number> = {};
+  private dayEvidence: EvidenceCard[] = [];
   private shared: Array<{ evidenceId: string; byId: string }> = [];
   private decisions: Decision[] = [];
   private log: LogEntry[] = [];
@@ -167,7 +209,7 @@ export class Room {
   private lastMeetingMs: number | null = null;
   private lastClockSecond = -1;
   private carryMs = 0;
-  private tv: { clipId: string; title: string; byId: string; startedAtMs: number; sent: number; run: number } | null = null;
+  private tv: { title: string; byId: string; startedAtMs: number; sent: number; run: number; frames: MatchFrame[]; match: MatchStatic } | null = null;
   private tvSeq = 0;
   private listener: RoomListener | null = null;
 
@@ -182,10 +224,19 @@ export class Room {
     this.club = newClub(sc, roll);
     this.xi = [...sc.xi];
     this.captainId = sc.captainId;
-    this.def = passageFor(sc, this.xi, this.captainId);
+    this.def = passageFor(sc, 1, this.xi, this.captainId);
     this.match = createMatch(this.def);
     this.instruction = { lineHeight: sc.club.lineHeight, decidedBy: null };
     this.lastActiveMs = nowMs;
+  }
+
+  /** The record of the fixture being played or reviewed. */
+  private get record(): FixtureRecord | undefined {
+    return this.records[this.fixture - 1];
+  }
+
+  get stats(): PassageStats {
+    return this.record?.stats ?? emptyStats();
   }
 
   setListener(l: RoomListener | null): void {
@@ -275,6 +326,8 @@ export class Room {
         return this.share(member, msg.evidenceId);
       case 'play_clip':
         return this.playClip(member, msg.clipId, nowMs);
+      case 'next_day':
+        return this.nextDay(member, nowMs);
       case 'kick_off':
         return this.kickOff(member, nowMs);
       case 'restart_passage':
@@ -311,8 +364,13 @@ export class Room {
     this.listener?.dirty();
   }
 
+  /** The reports in play right now: the meeting's, or the club day's. */
+  private cards(): EvidenceCard[] {
+    return this.phase === 'clubday' ? this.dayEvidence : this.world.evidence;
+  }
+
   private share(member: Member, evidenceId: string): void {
-    const card = this.world.evidence.find((c) => c.id === evidenceId);
+    const card = this.cards().find((c) => c.id === evidenceId);
     if (!card) throw new RoomError('bad_request', 'Unknown report.');
     if (!member.roles.includes(card.role)) throw new RoomError('not_allowed', 'That report is not on your desk.');
     if (this.shared.some((s) => s.evidenceId === evidenceId)) return;
@@ -322,20 +380,99 @@ export class Room {
     this.listener?.dirty();
   }
 
+  /** Rebuild the passage a fixture was played with. */
+  private defOf(r: FixtureRecord): PassageDef {
+    return passageFor(this.sc, r.fixture, r.xi, r.captainId, { freshness: r.freshness, training: r.training });
+  }
+
   private playClip(member: Member, clipId: string, nowMs: number): void {
-    const clip = this.world.insights.clips.find((c) => c.id === clipId);
-    if (!clip) throw new RoomError('bad_request', 'Unknown clip.');
-    if (this.phase !== 'meeting' && this.phase !== 'aftermath') throw new RoomError('not_allowed', 'Clips are for the meeting.');
-    const card = this.world.evidence.find((c) => c.clipId === clipId);
-    const onTable = card && this.shared.some((s) => s.evidenceId === card.id);
-    if (!card || (!member.roles.includes(card.role) && !onTable)) {
-      throw new RoomError('not_allowed', 'Only the analyst can play that clip until it is on the table.');
-    }
+    if (typeof clipId !== 'string') throw new RoomError('bad_request', 'Unknown clip.');
+    if (!['meeting', 'aftermath', 'review', 'clubday'].includes(this.phase)) throw new RoomError('not_allowed', 'Clips are for meetings and reviews.');
     if (this.tv) throw new RoomError('not_allowed', 'A clip is already playing.');
-    this.tv = { clipId, title: clip.title, byId: member.id, startedAtMs: nowMs, sent: 0, run: 100_000 + ++this.tvSeq };
-    this.addLog('room', `${member.name} played a clip for the board: ${clip.title}.`);
-    this.listener?.matchChanged(this.world.insights.clipStatic, { ...clip.frames[0]!, run: this.tv.run, phase: 'live' });
+    const run = 100_000 + ++this.tvSeq;
+    let title: string;
+    let frames: MatchFrame[];
+    let match: MatchStatic;
+    const incident = /^incident:([12]):(\d+)$/.exec(clipId);
+    if (incident) {
+      // A moment from one of this week's matches: play the match back around it. Anyone may show it.
+      const r = this.records[Number(incident[1]) - 1];
+      const inc = r?.incidents[Number(incident[2])];
+      if (!r || !inc) throw new RoomError('bad_request', 'Unknown clip.');
+      const def = this.defOf(r);
+      frames = replayFrames(def, r.instructions, Math.max(1, inc.tick - 100), inc.tick + 120, run);
+      match = toStatic(def);
+      title = `${inc.clock}: ${inc.text}`;
+    } else {
+      const clip = this.world.insights.clips.find((c) => c.id === clipId);
+      if (!clip) throw new RoomError('bad_request', 'Unknown clip.');
+      const card = this.world.evidence.find((c) => c.clipId === clipId);
+      const onTable = card && this.shared.some((x) => x.evidenceId === card.id);
+      if (!card || (!member.roles.includes(card.role) && !onTable)) {
+        throw new RoomError('not_allowed', 'Only the analyst can play that clip until it is on the table.');
+      }
+      frames = clip.frames.map((f) => ({ ...f, run, phase: 'live' as const }));
+      match = this.world.insights.clipStatic;
+      title = clip.title;
+    }
+    if (!frames.length) throw new RoomError('bad_request', 'That clip is empty.');
+    this.tv = { title, byId: member.id, startedAtMs: nowMs, sent: 0, run, frames, match };
+    this.addLog('room', `${member.name} played a clip for the board: ${title}`);
+    this.listener?.matchChanged(match, frames[0]!);
     this.listener?.roomChanged();
+  }
+
+  /** From the first match's review to the club day before the second. */
+  private nextDay(member: Member, nowMs: number): void {
+    if (this.phase === 'clubday') return; // a second click is harmless
+    if (this.phase !== 'review' || this.fixture !== 1) throw new RoomError('not_allowed', 'The next club day comes after the first match.');
+    const sc = this.sc;
+    const r = this.records[0]!;
+    this.tv = null;
+    this.ballot = null;
+    this.shared = [];
+    this.phase = 'clubday';
+    this.club.dayMs = 0;
+    this.club.dayClosesAtMs = sc.fixtureTwo.daySec * 1000;
+    this.lastMeetingMs = nowMs;
+
+    // Tuesday's legs: older players who ran the most carry it into Saturday.
+    const outfield = r.distances.slice(1);
+    const avg = outfield.reduce((a, b) => a + b, 0) / Math.max(1, outfield.length) || 1;
+    this.freshness = {};
+    r.xi.forEach((id, slot) => {
+      if (slot === 0) return;
+      const age = playerById(sc, id).age ?? 26;
+      const load = Math.min(1.15, Math.max(0.85, (r.distances[slot] ?? avg) / avg));
+      const tired = Math.min(0.09, Math.max(0, age - 29) * 0.012 * load);
+      if (tired > 0.005) this.freshness[id] = Math.round((1 - tired) * 1000) / 1000;
+    });
+
+    const slot = sc.xi.indexOf(sc.captainId);
+    const duels = (id: string) => {
+      const i = r.xi.indexOf(id);
+      const h = r.stats.headers[i] ?? { won: 0, lost: 0 };
+      const race = r.stats.races[i] ?? { faced: 0, lost: 0 };
+      return { name: playerById(sc, id).name, headersWon: h.won, headersLost: h.lost, racesFaced: race.faced, racesLost: race.lost };
+    };
+    const top = this.topIncidents(r)[0];
+    const promise = this.promiseView();
+    this.dayEvidence = buildDayEvidence(sc, this.world.insights, {
+      cashK: this.club.cashK,
+      wageRoomK: sc.club.wageBudgetK - wageBill(this.club, sc),
+      starter: duels(r.xi[slot]!),
+      kid: { ...duels(sc.successorId), played: r.xi.includes(sc.successorId) },
+      result: `${sc.club.shortName} ${r.score.home}–${r.score.away} ${sc.opponent.shortName}`,
+      behindTried: r.stats.away.throughAttempts,
+      behindReached: r.stats.away.throughCompleted,
+      incident: top ? { clipId: `incident:1:${r.incidents.indexOf(top)}`, clock: top.clock, text: top.text } : null,
+      promiseTerms: promise ? `${promise.terms} ${promise.detail}` : null,
+      captainAtClub: this.club.roster.includes(sc.captainId),
+    });
+    this.addLog('room', `${member.name} moved the board on to Thursday. The team sheet for ${sc.fixtureTwo.opponent.name} is due in ${Math.round(sc.fixtureTwo.daySec / 60)} minutes.`);
+    this.listener?.matchChanged(this.matchStatic(), this.frame());
+    this.listener?.roomChanged();
+    this.listener?.dirty();
   }
 
   private kickOff(member: Member, nowMs: number): void {
@@ -352,6 +489,7 @@ export class Room {
   /** Watch the same passage again with the same eleven. The club's decisions stand. */
   private replay(member: Member): void {
     if (this.phase !== 'review' && this.phase !== 'matchday') throw new RoomError('not_allowed', 'There is no match to replay yet.');
+    this.tv = null;
     this.startPassage();
     this.addLog('match', `${member.name} set the passage up again.`);
     this.listener?.roomChanged();
@@ -401,6 +539,14 @@ export class Room {
           terms: `${kid.name} starts the next match at centre-back whatever else is decided. The promise goes in the minutes.`,
         };
       }
+      case 'day.close': {
+        const promise = this.promiseView();
+        const keeps = this.xi.includes(sc.promise.playerId);
+        return {
+          label: 'Hand in the team sheet',
+          terms: `The eleven as it stands plays ${sc.fixtureTwo.opponent.name}.${promise ? ` ${promise.terms} ${promise.detail} He is ${keeps ? 'in this eleven: the promise is kept' : 'NOT in this eleven: handing it in breaks the promise'}.` : ''}`,
+        };
+      }
       case 'meeting.close':
         return this.phase === 'aftermath'
           ? { label: 'End the meeting and go to the match', terms: 'Any offer still open is left behind. The eleven is set from the decisions made so far.' }
@@ -409,8 +555,37 @@ export class Room {
               terms: `Stop the clock. ${sc.bid.from}'s offer and the ${sc.firm.player.name} deal lapse unless already accepted. ${sc.lead.from} then give their answer on ${sc.lead.player.name}.`,
             };
       default:
-        return null;
+        break;
     }
+    if (actionId.startsWith('train:')) {
+      const t = TRAINING[actionId.slice(6) as TrainingId];
+      return t ? { label: t.label, terms: t.terms } : null;
+    }
+    const swap = this.parseSwap(actionId);
+    if (swap) {
+      const inP = playerById(sc, swap.inId);
+      const outP = playerById(sc, swap.outId);
+      const promise = this.promiseView();
+      const after = this.xi.map((id) => (id === swap.outId ? swap.inId : id));
+      const parts = [`${inP.name} starts at centre-back against ${sc.fixtureTwo.opponent.name}; ${outP.name} is on the bench.`];
+      parts.push(`Physio: ${this.physioLine(swap.inId)} ${this.physioLine(swap.outId)}`);
+      if (swap.outId === sc.captainId) parts.push(`${playerById(sc, sc.viceCaptainId).name} takes the armband.`);
+      if (promise) parts.push(`${promise.terms} ${promise.detail} This selection ${after.includes(sc.promise.playerId) ? 'keeps' : 'does not keep'} that promise.`);
+      return { label: `Start ${inP.name} instead of ${outP.name}`, terms: parts.join(' ') };
+    }
+    return null;
+  }
+
+  /** select:<in>:<out>, when both are real centre-backs at the club. */
+  private parseSwap(actionId: string): { inId: string; outId: string } | null {
+    const m = /^select:([a-z]+):([a-z]+)$/.exec(actionId);
+    if (!m) return null;
+    const cbs = this.sc.centreBacks.filter((id) => this.club.roster.includes(id));
+    return cbs.includes(m[1]!) && cbs.includes(m[2]!) ? { inId: m[1]!, outId: m[2]! } : null;
+  }
+
+  private benchIds(): string[] {
+    return this.sc.centreBacks.filter((id) => this.club.roster.includes(id) && !this.xi.includes(id));
   }
 
   /** Decisions that belong to the current phase. */
@@ -418,6 +593,11 @@ export class Room {
     if (this.phase === 'meeting') return ['bid.accept', 'firm.sign', 'promise.make', 'meeting.close'];
     if (this.phase === 'aftermath') return ['lead.sign', 'promise.make', 'meeting.close'];
     if (this.phase === 'matchday') return [this.match.teamLine.home === 'deep' ? 'line.push' : 'line.drop'];
+    if (this.phase === 'clubday') {
+      const starters = this.sc.centreBacks.filter((id) => this.xi.includes(id));
+      const swaps = this.benchIds().flatMap((inId) => starters.map((outId): ActionId => `select:${inId}:${outId}`));
+      return [...swaps, 'train:recovery', 'train:restDefence', 'train:buildup', 'day.close'];
+    }
     return [];
   }
 
@@ -428,6 +608,9 @@ export class Room {
       if (this.match.phase !== 'live') return this.match.phase === 'pre' ? 'Tactical votes open at kick-off.' : 'The passage has ended.';
       return '';
     }
+    if (actionId === 'day.close') return '';
+    if (actionId.startsWith('train:')) return this.club.training === actionId.slice(6) ? 'That is already this week\'s focus.' : '';
+    if (actionId.startsWith('select:')) return '';
     return blocker(this.club, this.sc, actionId);
   }
 
@@ -483,7 +666,9 @@ export class Room {
     this.lastBallot = b;
     const { yes, no } = tally(b);
     const nameOf = (id: string) => this.members.find((m) => m.id === id)?.name ?? 'Unknown';
+    const stage: Stage = this.phase === 'clubday' ? 'day' : this.phase === 'matchday' ? (this.fixture === 1 ? 'match1' : 'match2') : 'meeting';
     const decision: Decision = {
+      stage,
       actionId: b.actionId,
       label: b.label,
       passed: b.status === 'passed',
@@ -498,12 +683,32 @@ export class Room {
       this.addLog('vote', `${why}: ${b.label}. Nothing changes.`);
     } else if (Object.hasOwn(ACTIONS, b.actionId)) {
       const action = ACTIONS[b.actionId as TacticId];
+      const tick = this.match.tick;
       if (applyInstruction(this.def, this.match, { id: b.id, ...action.instruction })) {
+        this.record?.instructions.push({ tick, instruction: { id: b.id, ...action.instruction } });
         this.instruction = {
           lineHeight: this.match.teamLine.home,
           decidedBy: { ballotId: b.id, label: b.label, proposerName: decision.proposer, yes, no, clockSec: this.clockSec() },
         };
         this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}. Instruction sent to the players.`);
+      }
+    } else if (b.actionId === 'day.close') {
+      this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+      this.club.dayClosesAtMs = this.club.dayMs;
+    } else if (b.actionId.startsWith('train:')) {
+      this.club.training = b.actionId.slice(6) as TrainingId;
+      this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+    } else if (b.actionId.startsWith('select:')) {
+      const swap = this.parseSwap(b.actionId);
+      if (swap && this.xi.includes(swap.outId) && !this.xi.includes(swap.inId)) {
+        this.xi = this.xi.map((id) => (id === swap.outId ? swap.inId : id));
+        this.captainId = this.xi.includes(this.sc.captainId) ? this.sc.captainId : this.sc.viceCaptainId;
+        delete this.xiNotes[swap.outId];
+        this.xiNotes[swap.inId] = `Picked ahead of ${playerById(this.sc, swap.outId).name} by a ${yes}–${no} vote, proposed by ${decision.proposer}.`;
+        this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+      } else {
+        decision.voided = true;
+        this.addLog('vote', `Approved ${yes}–${no}, but the eleven had already changed: ${b.label}.`);
       }
     } else {
       // Check again at the moment of commitment: the offer may have lapsed while the board voted.
@@ -559,22 +764,64 @@ export class Room {
     }
   }
 
-  /** Build the eleven from the decisions and set the passage up. */
+  /** Build the eleven from the transfer decisions and set the first match up. */
   private enterMatchday(): void {
     const next = lineup(this.club, this.sc);
     this.xi = next.xi;
     this.captainId = next.captainId;
-    this.phase = 'matchday';
+    this.xiNotes = next.notes;
+    this.fixture = 1;
     this.tv = null;
     this.startPassage();
     const changes = Object.entries(next.notes).map(([id, note]) => `${playerById(this.sc, id).name}: ${note}`);
     this.addLog('match', changes.length ? `The eleven is set. ${changes.join(' ')}` : 'The eleven is unchanged.');
   }
 
+  /** Hand in the team sheet: settle the promise, apply the week's training and legs, and set Saturday up. */
+  private enterFixtureTwo(): void {
+    const sc = this.sc;
+    const kid = playerById(sc, sc.promise.playerId);
+    if (this.club.promise === 'made') {
+      const kept = this.xi.includes(kid.id);
+      this.club.promise = kept ? 'kept' : 'broken';
+      this.club.promiseResponse = kept
+        ? `${kid.name} was told he starts. He thanked the board and asked who he is marking.`
+        : `${kid.name} was left out after being promised this match. He said nothing in front of the group, then asked the academy coach whether he should believe the next thing he is told.`;
+      this.addLog('room', `Promise ${kept ? 'kept' : 'broken'}. ${this.club.promiseResponse}`);
+    }
+    this.fixture = 2;
+    this.tv = null;
+    this.shared = [];
+    this.startPassage();
+    const t = this.club.training;
+    this.addLog('match', `The team sheet is in. ${t ? `Training focus: ${TRAINING[t].label.toLowerCase()}.` : 'No training focus was chosen.'}`);
+  }
+
+  /** Saturday's legs after this week's training. */
+  private legs(): Record<string, number> {
+    if (this.fixture !== 2) return {};
+    const ease = this.club.training === 'recovery' ? 0.3 : 1;
+    return Object.fromEntries(Object.entries(this.freshness).map(([id, f]) => [id, Math.round((1 - (1 - f) * ease) * 1000) / 1000]));
+  }
+
   private startPassage(): void {
-    this.def = passageFor(this.sc, this.xi, this.captainId);
+    const freshness = this.legs();
+    const training = this.fixture === 2 ? this.club.training : null;
+    this.def = passageFor(this.sc, this.fixture, this.xi, this.captainId, { freshness, training });
     this.match = createMatch(this.def);
-    this.stats = emptyStats();
+    this.records[this.fixture - 1] = {
+      fixture: this.fixture,
+      xi: [...this.xi],
+      captainId: this.captainId,
+      freshness,
+      training,
+      instructions: [],
+      incidents: [],
+      stats: emptyStats(),
+      score: { ...this.match.score },
+      distances: [],
+      finished: false,
+    };
     this.run++;
     this.ballot = null;
     this.instruction = { lineHeight: this.sc.club.lineHeight, decidedBy: null };
@@ -582,6 +829,46 @@ export class Room {
     this.carryMs = 0;
     this.phase = 'matchday';
     this.listener?.matchChanged(this.matchStatic(), this.frame());
+  }
+
+  /** What the physio says about one player, in football terms. */
+  private physioLine(id: string): string {
+    const p = playerById(this.sc, id);
+    const played = this.records[0]?.xi.includes(id) ?? false;
+    const fresh = this.freshness[id] ?? 1;
+    const pct = Math.round((1 - fresh) * 100);
+    const recovering = this.club.training === 'recovery' && pct >= 2 ? ' With a recovery week most of that comes back.' : '';
+    if (!played) return `${p.name}: fresh, did not play on Tuesday.`;
+    if (pct >= 4) return `${p.name} (${p.age}): fit to start, but about ${pct}% short of his usual pace after Tuesday. He will feel it most when he has to turn and chase.${recovering}`;
+    if (pct >= 2) return `${p.name} (${p.age}): fit, a little heavy-legged (about ${pct}% off his pace).${recovering}`;
+    return `${p.name}: played on Tuesday, no concerns.`;
+  }
+
+  private physio(): string[] {
+    if (!this.records[0]?.finished || this.phase === 'review' && this.fixture === 1) return [];
+    const sc = this.sc;
+    const cbs = sc.centreBacks.filter((id) => this.club.roster.includes(id));
+    const others = Object.entries(this.freshness)
+      .filter(([id, f]) => !cbs.includes(id) && f <= 0.97)
+      .map(([id]) => id);
+    return [...cbs, ...others].map((id) => this.physioLine(id));
+  }
+
+  private promiseView(): { terms: string; status: 'due' | 'kept' | 'broken'; detail: string } | null {
+    if (this.club.promise === 'none') return null;
+    const sc = this.sc;
+    const d = this.decisions.find((x) => x.actionId === 'promise.make' && x.passed && !x.voided);
+    const made = d ? `Approved ${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length} on Tuesday, proposed by ${d.proposer}.` : '';
+    return {
+      terms: `The board promised ${playerById(sc, sc.promise.playerId).name} a start against ${sc.fixtureTwo.opponent.name}.`,
+      status: this.club.promise === 'made' ? 'due' : this.club.promise === 'kept' ? 'kept' : 'broken',
+      detail: this.club.promise === 'made' ? made : this.club.promiseResponse,
+    };
+  }
+
+  /** The moments of a match most worth showing, best first. */
+  private topIncidents(r: FixtureRecord): Incident[] {
+    return [...r.incidents].sort((a, b) => b.rank - a.rank || a.tick - b.tick).slice(0, 3);
   }
 
   /** Advance to wall-clock `nowMs`: meeting clock, clips, ballots and the simulation. */
@@ -597,8 +884,9 @@ export class Room {
 
   private advanceMeeting(nowMs: number): void {
     const meeting = this.phase === 'meeting' || this.phase === 'aftermath';
+    const day = this.phase === 'clubday';
     // The clock only runs while someone is in the room, so nobody loses the bid by closing a laptop.
-    if (!meeting || this.connectedCount() === 0) {
+    if ((!meeting && !day) || this.connectedCount() === 0) {
       this.lastMeetingMs = null;
       return;
     }
@@ -608,8 +896,26 @@ export class Room {
     }
     const dt = Math.max(0, nowMs - this.lastMeetingMs);
     this.lastMeetingMs = nowMs;
-    this.afterClubEvents(advanceClock(this.club, dt), nowMs);
-    const second = Math.floor(this.club.meetingMs / 1000);
+    let ms: number;
+    if (meeting) {
+      this.afterClubEvents(advanceClock(this.club, dt), nowMs);
+      ms = this.club.meetingMs;
+    } else {
+      this.club.dayMs += dt;
+      ms = this.club.dayMs;
+      if (this.club.dayMs >= this.club.dayClosesAtMs) {
+        if (this.ballot) {
+          this.ballot.status = 'failed';
+          this.ballot.reason = 'expired';
+          this.settleBallot(nowMs);
+        }
+        this.enterFixtureTwo();
+        this.listener?.roomChanged();
+        this.listener?.dirty();
+        return;
+      }
+    }
+    const second = Math.floor(ms / 1000);
     if (second !== this.lastClockSecond) {
       this.lastClockSecond = second;
       this.listener?.roomChanged(); // keeps everyone's countdown honest
@@ -620,10 +926,9 @@ export class Room {
   private advanceClip(nowMs: number): void {
     const tv = this.tv;
     if (!tv) return;
-    const clip = this.world.insights.clips.find((c) => c.id === tv.clipId)!;
-    const due = Math.min(clip.frames.length, Math.floor((nowMs - tv.startedAtMs) / CLIP_FRAME_MS) + 1);
-    while (tv.sent < due) this.listener?.frame({ ...clip.frames[tv.sent++]!, run: tv.run, phase: 'live' });
-    if (tv.sent >= clip.frames.length && nowMs - tv.startedAtMs > clip.frames.length * CLIP_FRAME_MS + 1500) {
+    const due = Math.min(tv.frames.length, Math.floor((nowMs - tv.startedAtMs) / CLIP_FRAME_MS) + 1);
+    while (tv.sent < due) this.listener?.frame(tv.frames[tv.sent++]!);
+    if (tv.sent >= tv.frames.length && nowMs - tv.startedAtMs > tv.frames.length * CLIP_FRAME_MS + 1500) {
       this.tv = null;
       this.listener?.matchChanged(this.matchStatic(), this.frame());
       this.listener?.roomChanged();
@@ -647,8 +952,10 @@ export class Room {
     steps = Math.min(steps, MAX_CATCH_UP_TICKS);
     let changed = false;
     for (let i = 0; i < steps && this.match.phase === 'live'; i++) {
+      const rec = this.record!;
       for (const e of step(this.def, this.match)) {
-        addEvent(this.stats, e);
+        this.noteIncident(rec, e);
+        addEvent(rec.stats, e);
         if (e.type === 'goal') {
           const team = e.team === 'home' ? this.def.home : this.def.away;
           this.addLog('goal', `Goal for ${team.name}: ${playerDef(this.def, e.scorer).name}. ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
@@ -671,12 +978,39 @@ export class Room {
         this.ballot.reason = 'expired';
         this.settleBallot(nowMs);
       }
+      const rec = this.record!;
+      rec.finished = true;
+      rec.score = { ...this.match.score };
+      rec.distances = this.match.players.slice(0, 11).map((p) => Math.round(p.dist));
       this.phase = 'review';
       this.addLog('match', `The passage has ended ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
       this.listener?.dirty();
       changed = true;
     }
     if (changed) this.listener?.roomChanged();
+  }
+
+  /** Remember the moments a board would want to watch again. */
+  private noteIncident(rec: FixtureRecord, e: ReturnType<typeof step>[number]): void {
+    const name = (i: number) => playerDef(this.def, i).name;
+    const clock = formatClock(this.def.startClockSec + e.tick / TICKS_PER_SECOND);
+    const ourCb = (i: number) => i < 11 && this.sc.centreBacks.includes(rec.xi[i] ?? '');
+    let text = '';
+    let rank = 0;
+    if (e.type === 'goal') {
+      text = `${name(e.scorer)} scored for ${e.team === 'home' ? this.def.home.name : this.def.away.name}.`;
+      rank = e.team === 'home' ? 5 : 6;
+    } else if (e.type === 'received' && e.through && e.by >= 11 && rec.stats.pending && rec.stats.pending.tick < 0) {
+      text = `${name(e.by)} got in behind ${name(rec.stats.pending.defender)}.`;
+      rank = 4;
+    } else if (e.type === 'aerial' && ourCb(e.lost)) {
+      text = `${name(e.lost)} lost a header to ${name(e.won)}.`;
+      rank = 3;
+    } else if (e.type === 'aerial' && ourCb(e.won)) {
+      text = `${name(e.won)} won a header against ${name(e.lost)}.`;
+      rank = 2;
+    }
+    if (text && rec.incidents.length < 40) rec.incidents.push({ tick: e.tick, clock, text, rank });
   }
 
   // ----------------------------------------------------------------- views
@@ -687,6 +1021,7 @@ export class Room {
 
   private stamp(): string {
     if (this.phase === 'matchday' || this.phase === 'review') return formatClock(this.clockSec());
+    if (this.phase === 'clubday') return formatClock(this.club.dayMs / 1000);
     return formatClock(this.club.meetingMs / 1000);
   }
 
@@ -705,9 +1040,8 @@ export class Room {
   /** What the TV should show a browser that has just connected. */
   screen(): { match: MatchStatic; frame: MatchFrame } {
     if (this.tv) {
-      const clip = this.world.insights.clips.find((c) => c.id === this.tv!.clipId)!;
-      const frame = clip.frames[Math.min(Math.max(0, this.tv.sent - 1), clip.frames.length - 1)]!;
-      return { match: this.world.insights.clipStatic, frame: { ...frame, run: this.tv.run, phase: 'live' } };
+      const frame = this.tv.frames[Math.min(Math.max(0, this.tv.sent - 1), this.tv.frames.length - 1)]!;
+      return { match: this.tv.match, frame };
     }
     return { match: this.matchStatic(), frame: this.frame() };
   }
@@ -757,7 +1091,8 @@ export class Room {
 
   private lineupView(): LineupSlot[] {
     const sc = this.sc;
-    const now = this.phase === 'matchday' || this.phase === 'review' ? { xi: this.xi, captainId: this.captainId, notes: lineup(this.club, sc).notes } : lineup(this.club, sc);
+    const before = this.phase === 'lobby' || this.phase === 'meeting' || this.phase === 'aftermath';
+    const now = before ? lineup(this.club, sc) : { xi: this.xi, captainId: this.captainId, notes: this.xiNotes };
     const names = ['Goalkeeper', 'Right-back', 'Centre-back', 'Centre-back', 'Left-back'];
     return names.map((position, slot) => {
       const p = playerById(sc, now.xi[slot]!);
@@ -765,60 +1100,84 @@ export class Room {
     });
   }
 
+  private benchView(): LineupSlot[] {
+    if (this.phase !== 'clubday') return [];
+    return this.benchIds().map((id) => {
+      const p = playerById(this.sc, id);
+      return { position: 'Centre-back, on the bench', number: p.number, name: p.name, captain: false, note: '' };
+    });
+  }
+
   private review(): ReviewView | null {
-    if (this.phase !== 'review') return null;
+    const rec = this.record;
+    if (this.phase !== 'review' || !rec) return null;
     const sc = this.sc;
     const def = this.def;
-    const st = this.stats;
+    const st = rec.stats;
     const cap = playerById(sc, sc.captainId);
     const slot = sc.xi.indexOf(sc.captainId);
-    const starter = playerById(sc, this.xi[slot]!);
-    const consequences: string[] = [];
-    const by = (d: Decision) => `${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length}, proposed by ${d.proposer}`;
+    const count = (d: Decision) => `${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length}`;
+    const by = (d: Decision) => `${count(d)}, proposed by ${d.proposer}`;
+    const passed = (stage: Stage) => this.decisions.filter((d) => d.stage === stage && d.passed && !d.voided);
     const made = (id: ActionId) => this.decisions.find((d) => d.actionId === id && d.passed && !d.voided);
-    const sold = made('bid.accept');
-    const signed = made('lead.sign') ?? made('firm.sign');
-    if (sold) {
-      consequences.push(`The board sold ${cap.name} (${by(sold)}).`);
-      consequences.push(signed ? `It signed ${starter.name} (${by(signed)}), who started in his place.` : `Nobody was signed, so ${starter.name} started in his place.`);
+
+    // What the votes directly caused. Nothing here is a judgement about whether it worked.
+    const decided: string[] = [];
+    if (rec.fixture === 1) {
+      const sold = made('bid.accept');
+      const signed = made('lead.sign') ?? made('firm.sign');
+      const starter = playerById(sc, rec.xi[slot]!);
+      if (sold) {
+        decided.push(`The board sold ${cap.name} (${by(sold)}).`);
+        decided.push(signed ? `It signed ${starter.name} (${by(signed)}). He started in ${cap.name}'s place.` : `It signed nobody, so ${starter.name} started in ${cap.name}'s place.`);
+      } else {
+        const refused = this.decisions.find((d) => d.actionId === 'bid.accept' && !d.passed);
+        decided.push(refused ? `The board voted to keep ${cap.name} (${by(refused)}). He started.` : `The offer for ${cap.name} lapsed without a vote. He stayed and started.`);
+      }
+      const promise = made('promise.make');
+      if (promise) decided.push(`It promised ${playerById(sc, sc.promise.playerId).name} a start on Saturday (${by(promise)}).`);
     } else {
-      const refused = this.decisions.find((d) => d.actionId === 'bid.accept' && !d.passed);
-      consequences.push(refused ? `The board voted to keep ${cap.name} (${by(refused)}).` : `The offer for ${cap.name} lapsed without a vote, so he stayed.`);
+      const swaps = passed('day').filter((d) => d.actionId.startsWith('select:'));
+      if (swaps.length) for (const d of swaps) decided.push(`The board voted to ${d.label.charAt(0).toLowerCase()}${d.label.slice(1)} (${by(d)}).`);
+      else decided.push('The board changed nobody: the back four from Tuesday started again.');
+      const train = passed('day').filter((d) => d.actionId.startsWith('train:')).at(-1);
+      decided.push(train ? `It chose to ${train.label.charAt(0).toLowerCase()}${train.label.slice(1)} (${by(train)}).` : 'It chose no training focus.');
+      const promise = this.promiseView();
+      if (promise && promise.status !== 'due') decided.push(`The promise to ${playerById(sc, sc.promise.playerId).name} was ${promise.status}. ${promise.detail}`);
     }
-    const promise = made('promise.make');
-    if (promise) {
-      const kid = playerById(sc, sc.promise.playerId);
-      consequences.push(`${kid.name} was promised a start (${by(promise)}) and ${this.xi.includes(kid.id) ? 'started. Promise kept.' : 'did not start. Promise broken.'}`);
+    for (const d of passed(rec.fixture === 1 ? 'match1' : 'match2')) {
+      decided.push(`During the match it voted ${count(d)} to ${d.label.charAt(0).toLowerCase()}${d.label.slice(1)} at ${d.when} (proposed by ${d.proposer}).`);
     }
-    const h = st.headers[slot] ?? { won: 0, lost: 0 };
-    const usual = this.world.insights.byPlayer[cap.id]!.high;
-    const usualPct = Math.round((usual.headersWon / Math.max(1, usual.headersWon + usual.headersLost)) * 100);
-    consequences.push(
-      h.won + h.lost
-        ? `${starter.name} won ${h.won} of ${h.won + h.lost} header${h.won + h.lost === 1 ? '' : 's'}.${starter.id === cap.id ? '' : ` ${cap.name} usually wins about ${usualPct}%.`}`
-        : `${starter.name} was not asked to contest a header.`,
+
+    // What then happened. Counts only: whether a different choice would have changed it is for the board to argue.
+    const happened: string[] = [];
+    rec.xi.forEach((id, i) => {
+      if (!sc.centreBacks.includes(id)) return;
+      const p = playerById(sc, id);
+      const h = st.headers[i] ?? { won: 0, lost: 0 };
+      const race = st.races[i] ?? { faced: 0, lost: 0 };
+      const head = h.won + h.lost ? `contested ${h.won + h.lost} header${h.won + h.lost === 1 ? '' : 's'} and won ${h.won}` : 'did not contest a header';
+      const run = race.faced ? `${race.faced} ball${race.faced === 1 ? '' : 's'} went in behind into his channel and the runner beat him to ${race.lost}` : 'no ball went in behind into his channel';
+      happened.push(`${p.name} ${head}; ${run}.`);
+    });
+    happened.push(
+      `${def.away.name} got into our final third ${st.away.thirdEntries} time${st.away.thirdEntries === 1 ? '' : 's'} and had ${st.away.shots} shot${st.away.shots === 1 ? '' : 's'}. We had ${st.home.shots}.`,
     );
-    consequences.push(
-      st.away.throughAttempts
-        ? `${def.away.name} tried ${st.away.throughAttempts} ball${st.away.throughAttempts === 1 ? '' : 's'} in behind our line; ${st.away.throughCompleted} reached the runner.`
-        : `${def.away.name} never played a ball in behind our line.`,
-    );
-    if (this.instruction.decidedBy) {
-      const d = this.instruction.decidedBy;
-      consequences.push(`At ${formatClock(d.clockSec)} the board voted ${d.yes}–${d.no} to ${d.label.toLowerCase()} (proposed by ${d.proposerName}).`);
-    }
+
     const n = (v: number) => String(v);
     return {
-      headline: `${def.home.name} ${this.match.score.home}–${this.match.score.away} ${def.away.name}`,
-      consequences,
+      headline: `${def.home.name} ${rec.score.home}–${rec.score.away} ${def.away.name}`,
+      decided,
+      happened,
+      incidents: this.topIncidents(rec).map((inc) => ({ clipId: `incident:${rec.fixture}:${rec.incidents.indexOf(inc)}`, clock: inc.clock, text: inc.text })),
       numbers: [
         { label: 'What the chances were worth (goals)', ours: st.home.xg.toFixed(2), theirs: st.away.xg.toFixed(2) },
         { label: 'Shots', ours: n(st.home.shots), theirs: n(st.away.shots) },
         { label: 'Entries into the final third', ours: n(st.home.thirdEntries), theirs: n(st.away.thirdEntries) },
-        { label: 'Entries into the penalty area', ours: n(st.home.boxEntries), theirs: n(st.away.boxEntries) },
         { label: 'Balls in behind tried / reached', ours: `${st.home.throughAttempts} / ${st.home.throughCompleted}`, theirs: `${st.away.throughAttempts} / ${st.away.throughCompleted}` },
         { label: 'Headers won', ours: n(st.home.headersWon), theirs: n(st.away.headersWon) },
       ],
+      next: rec.fixture === 1 ? 'clubday' : 'end',
     };
   }
 
@@ -829,6 +1188,8 @@ export class Room {
     const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, seat: m.seat, roles: m.roles }));
     const cap = playerById(sc, sc.captainId);
     const meeting = this.phase === 'meeting' || this.phase === 'aftermath';
+    const day = this.phase === 'clubday';
+    const promise = this.promiseView();
     const proposals: ProposalView[] = this.actionsNow().map((actionId) => {
       const w = this.wording(actionId)!;
       let reason = this.whyNot(actionId);
@@ -836,7 +1197,7 @@ export class Room {
       if (!reason && this.connectedCount() < MIN_VOTERS) reason = 'A vote needs at least two board members online.';
       return { actionId, label: w.label, terms: w.terms, available: !reason, reason };
     });
-    const cardById = (id: string) => this.world.evidence.find((e) => e.id === id)!;
+    const cardById = (id: string) => [...this.dayEvidence, ...this.world.evidence].find((e) => e.id === id)!;
     return {
       code: this.code,
       phase: this.phase,
@@ -846,13 +1207,23 @@ export class Room {
         `You are the board. Each of you runs a department and sees its reports; nobody sees everything. Selling him and signing a replacement are separate votes.`,
       ],
       roles: ROLE_IDS.map((id) => ({ id, title: ROLES[id].title, question: ROLES[id].question(sc), holderId: this.members.find((m) => m.roles.includes(id))?.id ?? null })),
-      clockSecondsLeft: !meeting ? null : Math.max(0, Math.ceil(((c.deadlinePassed ? c.closesAtMs : c.deadlineAtMs) - c.meetingMs) / 1000)),
+      clockSecondsLeft: meeting
+        ? Math.max(0, Math.ceil(((c.deadlinePassed ? c.closesAtMs : c.deadlineAtMs) - c.meetingMs) / 1000))
+        : day
+          ? Math.max(0, Math.ceil((c.dayClosesAtMs - c.dayMs) / 1000))
+          : null,
       deals: this.deals(),
       finance: { cashK: c.cashK, wageBillK: wageBill(c, sc), wageBudgetK: sc.club.wageBudgetK, ledger: c.ledger },
       proposals,
-      desk: me && this.phase !== 'lobby' ? this.world.evidence.filter((e) => me.roles.includes(e.role)) : [],
+      desk: me && (meeting || day) ? this.cards().filter((e) => me.roles.includes(e.role)) : [],
       table: this.shared.map((s) => ({ card: cardById(s.evidenceId), sharedById: s.byId })),
       lineup: this.lineupView(),
+      bench: this.benchView(),
+      fixture: this.fixture,
+      opponentName: (day ? sc.fixtureTwo.opponent : this.def.away).name,
+      lastResult: this.records[0]?.finished ? `Tuesday: ${sc.club.name} ${this.records[0].score.home}–${this.records[0].score.away} ${sc.opponent.name}` : null,
+      physio: this.physio(),
+      training: c.training ? TRAINING[c.training].label : null,
       decisions: this.decisions.map<DecisionView>((d) => ({
         label: d.label,
         passed: d.passed,
@@ -863,7 +1234,7 @@ export class Room {
         votes: d.votes,
         when: d.when,
       })),
-      promises: c.promiseMade ? [`${playerById(sc, sc.promise.playerId).name} starts the next match.`] : [],
+      promises: promise ? [promise] : [],
       tv: this.tv ? { title: this.tv.title, byId: this.tv.byId } : null,
       review: this.review(),
       members,
@@ -892,7 +1263,7 @@ export class Room {
 
   toSave(): RoomSave {
     return structuredClone({
-      saveVersion: 1,
+      saveVersion: 2,
       code: this.code,
       scenarioId: this.sc.id,
       scenarioVersion: this.sc.version,
@@ -901,9 +1272,13 @@ export class Room {
       club: this.club,
       xi: this.xi,
       captainId: this.captainId,
+      xiNotes: this.xiNotes,
+      fixture: this.fixture,
+      records: this.records,
+      freshness: this.freshness,
+      dayEvidence: this.dayEvidence,
       match: this.match,
       run: this.run,
-      stats: this.stats,
       instruction: this.instruction,
       shared: this.shared,
       decisions: this.decisions,
@@ -916,7 +1291,7 @@ export class Room {
   }
 
   static fromSave(save: RoomSave, world: RoomWorld, nowMs: number): Room {
-    if (save.scenarioId !== world.sc.id || save.scenarioVersion !== world.sc.version) {
+    if (save.saveVersion !== 2 || save.scenarioId !== world.sc.id || save.scenarioVersion !== world.sc.version) {
       throw new Error(`save ${save.code} is for ${save.scenarioId} v${save.scenarioVersion}, not this scenario`);
     }
     const room = new Room(save.code, world, nowMs, 0);
@@ -925,10 +1300,16 @@ export class Room {
     room.club = save.club;
     room.xi = save.xi;
     room.captainId = save.captainId;
-    room.def = passageFor(world.sc, save.xi, save.captainId);
+    room.xiNotes = save.xiNotes;
+    room.fixture = save.fixture;
+    room.records = save.records;
+    room.freshness = save.freshness;
+    room.dayEvidence = save.dayEvidence;
+    // The passage on the TV is the current fixture's as it was set up (or the inherited eleven before any match).
+    const rec = save.records[save.fixture - 1];
+    room.def = rec ? room.defOf(rec) : passageFor(world.sc, 1, save.xi, save.captainId);
     room.match = save.match;
     room.run = save.run;
-    room.stats = save.stats;
     room.instruction = save.instruction;
     room.shared = save.shared;
     room.decisions = save.decisions;

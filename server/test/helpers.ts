@@ -5,7 +5,7 @@ import { buildWorld } from '../src/world';
 let cached: RoomWorld | null = null;
 /** A small world: few staff runs, so tests start quickly. */
 export function testWorld(): RoomWorld {
-  cached ??= buildWorld({ captain: 3, firm: 3, lead: 2, successor: 2 });
+  cached ??= buildWorld({ captainHigh: 4, captainDeep: 2, successor: 2, firm: 3, lead: 2, opponent: 2 });
   return cached;
 }
 

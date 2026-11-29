@@ -1,9 +1,11 @@
 import { money, type EvidenceCard, type RoleId } from '@fc/shared';
-import { type Insights, type Sample } from './insights';
+import { type Insights, type Watch } from './insights';
 import { playerById, type RescueScenario } from './scenario';
 
-// The four departments and what lands on each desk. Reports are written from
-// the staff's numbers (see insights.ts) and say how much they rest on.
+// The four departments and what lands on each desk. Every report leads with
+// the one sentence worth saying out loud; the evidence sits underneath as
+// counts ("won 14 of 22"), with how many spells it rests on. Reports only use
+// matches that have been played: see insights.ts.
 
 export const ROLES: Record<RoleId, { title: string; question: (sc: RescueScenario) => string }> = {
   recruitment: {
@@ -24,38 +26,49 @@ export const ROLES: Record<RoleId, { title: string; question: (sc: RescueScenari
   },
 };
 
-const per = (total: number, runs: number, digits = 1) => (total / Math.max(1, runs)).toFixed(digits);
-const pct = (won: number, lost: number) => (won + lost ? `${Math.round((won / (won + lost)) * 100)}%` : 'no data');
-const headers = (s: Sample) => `${pct(s.headersWon, s.headersLost)} (${s.headersWon} of ${s.headersWon + s.headersLost})`;
-let spell = 'four-minute';
-const basis = (s: Sample, what: string) =>
-  s.runs >= 20 ? `From ${s.runs} watched ${spell} spells ${what}.` : `Thin: only ${s.runs} watched ${spell} spells ${what}. Treat every number as a guess.`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const headers = (w: Watch) => `won ${w.headersWon} of ${plural(w.headersWon + w.headersLost, 'contested header')}`;
+const races = (w: Watch) =>
+  w.racesFaced
+    ? `${plural(w.racesFaced, 'ball')} played in behind into his channel; the runner beat him to ${w.racesLost}`
+    : 'no balls played in behind into his channel';
+const rate = (total: number, w: Watch) => (total / Math.max(1, w.spells)).toFixed(1);
+const worth = (value: number, w: Watch) => (value / Math.max(1, w.spells)).toFixed(2);
 
-export function buildEvidence(sc: RescueScenario, insights: Insights): EvidenceCard[] {
-  spell = sc.passage.durationSec >= 120 ? `${Math.round(sc.passage.durationSec / 60)}-minute` : `${sc.passage.durationSec}-second`;
+/** How much a report rests on, said plainly. */
+function basis(w: Watch, where: string, spellText: string): string {
+  if (w.spells >= 16) return `${w.spells} watched ${spellText} spells ${where}.`;
+  if (w.spells >= 8) return `Only ${w.spells} watched ${spellText} spells ${where}. Enough for an impression, not a verdict.`;
+  return `Thin: ${w.spells} watched ${spellText} spells ${where}. One good or bad afternoon moves every number here.`;
+}
+
+const spellText = (sc: RescueScenario) =>
+  sc.passage.durationSec >= 120 ? `${Math.round(sc.passage.durationSec / 60)}-minute` : `${sc.passage.durationSec}-second`;
+
+/** The reports for the meeting about the bid. */
+export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[] {
   const cap = playerById(sc, sc.captainId);
   const firm = sc.firm.player;
   const lead = sc.lead.player;
   const kid = playerById(sc, sc.successorId);
+  const partner = playerById(sc, sc.partnerId);
   const target = sc.opponent.players.filter((p) => p.line === 'fwd').sort((a, b) => (b.aerial ?? 0) - (a.aerial ?? 0))[0]!;
   const quick = [...sc.opponent.players].sort((a, b) => b.pace - a.pace).slice(0, 2);
-  const iCap = insights.byPlayer[cap.id]!;
-  const iFirm = insights.byPlayer[firm.id]!;
-  const iLead = insights.byPlayer[lead.id]!;
-  const iKid = insights.byPlayer[kid.id]!;
   const squadWages = sc.squad.reduce((sum, p) => sum + (p.wageK ?? 0), 0);
-  const clip = (id: string) => (insights.clips.some((c) => c.id === id) ? id : undefined);
+  const sp = spellText(sc);
+  const clip = (id: string) => (ins.clips.some((c) => c.id === id) ? id : undefined);
+  const { captainHigh: high, captainDeep: deep, successor, firm: iFirm, lead: iLead, castleton } = ins;
 
-  const cards: EvidenceCard[] = [
+  return [
     // ---- Recruitment
     {
       id: 'rec-bid',
       role: 'recruitment',
       title: `The offer for ${cap.name}`,
+      headline: `${money(sc.bid.feeK)} for a ${cap.age}-year-old is the most anyone will ever pay, and it is gone at the deadline.`,
       lines: [
-        `${sc.bid.from} will pay ${money(sc.bid.feeK)} now. They will not wait past the deadline and they will not come back.`,
+        `${sc.bid.from} pay now. They will not wait and they will not come back.`,
         `He earns ${money(cap.wageK ?? 0)} a week, the highest wage at the club. That leaves the bill if he goes.`,
-        `He is ${cap.age}. Nobody will offer this much for him again.`,
       ],
       basis: 'Written offer, checked by the secretary.',
     },
@@ -63,70 +76,76 @@ export function buildEvidence(sc: RescueScenario, insights: Insights): EvidenceC
       id: 'rec-firm',
       role: 'recruitment',
       title: `${firm.name}: the deal we can do today`,
+      headline: `${firm.name} is ours today for ${money(sc.firm.feeK)}, but only if ${cap.name}'s wage leaves the bill first.`,
       lines: [
-        `${sc.firm.from} accept ${money(sc.firm.feeK)}. He wants ${money(sc.firm.wageK)} a week. ${sc.firm.clause}`,
-        `We have the cash for him either way. The wages are the problem: with ${cap.name} still here the bill would be ${money(squadWages + sc.firm.wageK)} a week against a budget of ${money(sc.club.wageBudgetK)}.`,
-        'His agent wants an answer by the same deadline. After that he signs elsewhere.',
+        `Wages ${money(sc.firm.wageK)} a week. ${sc.firm.clause} With ${cap.name} still here the bill would be ${money(squadWages + sc.firm.wageK)} against a budget of ${money(sc.club.wageBudgetK)}.`,
+        `Our scouts saw him at ${sc.firm.from}: he ${headers(iFirm)}, and there were ${races(iFirm)}.`,
+        'We have never seen him in our back four. His agent wants an answer by the same deadline.',
       ],
-      basis: 'Terms agreed in writing with club and agent.',
+      basis: basis(iFirm, `at ${sc.firm.from}`, sp),
     },
     {
       id: 'rec-lead',
       role: 'recruitment',
       title: `${lead.name}: the one we want`,
+      headline: `${lead.name} looks the better player and is a coin toss: waiting for him means passing on ${firm.name}.`,
       lines: [
         `${money(sc.lead.feeK)} and ${money(sc.lead.wageK)} a week. We cannot pay that fee unless ${cap.name} is sold first.`,
         sc.lead.clause,
-        `Our contact thinks it is about ${Math.round(sc.lead.chance * 100)}–${Math.round((1 - sc.lead.chance) * 100)} whether they let him go. If we wait for him we will have passed on ${firm.name}.`,
+        `Our scout abroad saw him win ${iLead.headersWon} of ${plural(iLead.headersWon + iLead.headersLost, 'contested header')}, with ${races(iLead)}. It is a different league.`,
+        `Our contact thinks it is about ${Math.round(sc.lead.chance * 100)}–${Math.round((1 - sc.lead.chance) * 100)} whether they let him go.`,
       ],
-      basis: 'One phone call with one contact. Nothing in writing.',
+      basis: `${basis(iLead, 'abroad', sp)} The availability is one phone call with one contact.`,
     },
     {
       id: 'rec-money',
       role: 'recruitment',
       title: 'What each path leaves us',
+      headline: `Every path leaves at least ${money(Math.min(sc.club.cashK, sc.club.cashK + sc.bid.feeK - sc.lead.feeK))} in the bank; selling and signing nobody leaves ${money(sc.club.cashK + sc.bid.feeK)} and ${kid.name} in the side.`,
       lines: [
         `Keep ${cap.name}: ${money(sc.club.cashK)} in the bank, wage bill ${money(squadWages)} of ${money(sc.club.wageBudgetK)}.`,
-        `Sell and sign ${firm.name}: ${money(sc.club.cashK + sc.bid.feeK - sc.firm.feeK)} in the bank, wage bill ${money(squadWages - (cap.wageK ?? 0) + sc.firm.wageK)}.`,
-        `Sell and land ${lead.name}: ${money(sc.club.cashK + sc.bid.feeK - sc.lead.feeK)} in the bank, wage bill ${money(squadWages - (cap.wageK ?? 0) + sc.lead.wageK)}.`,
-        `Sell and sign nobody: ${money(sc.club.cashK + sc.bid.feeK)} in the bank, and ${kid.name} plays.`,
+        `Sell and sign ${firm.name}: ${money(sc.club.cashK + sc.bid.feeK - sc.firm.feeK)}, wage bill ${money(squadWages - (cap.wageK ?? 0) + sc.firm.wageK)}.`,
+        `Sell and land ${lead.name}: ${money(sc.club.cashK + sc.bid.feeK - sc.lead.feeK)}, wage bill ${money(squadWages - (cap.wageK ?? 0) + sc.lead.wageK)}.`,
       ],
       basis: 'The accounts as they stand today.',
     },
 
     // ---- Tactics
     {
-      id: 'tac-with',
+      id: 'tac-high',
       role: 'tactics',
-      title: `Defending with ${cap.name}`,
+      title: `Our high line with ${cap.name}`,
+      headline: `The high line is how we create chances, and it is where ${cap.name} gets run at.`,
       lines: [
-        `High line: they try ${per(iCap.high.behindTried, iCap.high.runs)} balls in behind per spell, and get into our third ${per(iCap.high.thirdEntries, iCap.high.runs)} times. The chances they made were worth about ${per(iCap.high.xgAgainst, iCap.high.runs, 2)} of a goal.`,
-        `Deep line: nothing in behind, but they get into our third ${per(iCap.deep.thirdEntries, iCap.deep.runs)} times and take ${per(iCap.deep.shotsAgainst, iCap.deep.runs)} shots. Their chances were worth about ${per(iCap.deep.xgAgainst, iCap.deep.runs, 2)} of a goal.`,
-        'When he calls the line, the other three move with him. Watch how quickly they turn when a ball goes over the top.',
+        `In December opponents played ${plural(high.behindTried, 'ball')} in behind us in ${high.spells} spells, ${high.racesFaced} of them into ${cap.name}'s channel. The runner got there ${plural(high.behindReached, 'time')}.`,
+        `They reached our final third about ${rate(high.thirdEntries, high)} times a spell and had ${plural(high.shots, 'shot')} in all.`,
+        `Our own chances were worth about ${worth(high.valueFor, high)} of a goal a spell.`,
       ],
-      basis: basis(iCap.high, 'with him in the side'),
+      basis: basis(high, 'of ours in December', sp),
+    },
+    {
+      id: 'tac-deep',
+      role: 'tactics',
+      title: 'Dropping deep',
+      headline: `Dropping deep takes away the ball in behind, but we have barely done it: ${plural(deep.spells, 'spell')} is not enough to promise anything.`,
+      lines: [
+        `In those ${deep.spells} spells opponents played ${plural(deep.behindTried, 'ball')} in behind, reached our third about ${rate(deep.thirdEntries, deep)} times a spell and put in ${plural(deep.crosses, 'cross', 'crosses')}.`,
+        `Our own chances were worth about ${worth(deep.valueFor, deep)} of a goal a spell, against ${worth(high.valueFor, high)} from the high line.`,
+        'A deep line asks more of whoever heads the ball away. A high line asks more of whoever has to turn and run.',
+      ],
+      basis: basis(deep, 'of ours defending deep', sp),
     },
     {
       id: 'tac-without',
       role: 'tactics',
-      title: `Defending with ${firm.name} instead`,
+      title: `The back four without ${cap.name}`,
+      headline: `Nobody has seen this back four without ${cap.name} telling it when to move.`,
       lines: [
-        `High line: ${per(iFirm.high.behindTried, iFirm.high.runs)} balls in behind tried per spell (${per(iFirm.high.behindCompleted, iFirm.high.runs, 2)} reach the runner). Their chances were worth about ${per(iFirm.high.xgAgainst, iFirm.high.runs, 2)} of a goal.`,
-        `Deep line: ${per(iFirm.deep.shotsAgainst, iFirm.deep.runs)} shots against, chances worth about ${per(iFirm.deep.xgAgainst, iFirm.deep.runs, 2)} of a goal.`,
-        `He is quicker than ${cap.name} over the ground. Nobody else in that back four organises it, so expect the line to be less tidy and slower to react.`,
+        `${cap.name} calls the line and the other three go with him. ${partner.name} does not do that job.`,
+        `The only minutes without him are ${kid.name}'s: ${plural(successor.spells, 'spell')}, in which opponents played ${plural(successor.behindTried, 'ball')} in behind and reached our third about ${rate(successor.thirdEntries, successor)} times a spell.`,
+        `${firm.name} and ${lead.name} have only been watched in other teams' back fours.`,
       ],
-      basis: basis(iFirm.high, 'of the same eleven with him at centre-back'),
-    },
-    {
-      id: 'tac-shapes',
-      role: 'tactics',
-      title: 'High line or deep line: what each costs',
-      lines: [
-        `Going forward, our chances are worth about ${per(iCap.high.xgFor, iCap.high.runs, 2)} of a goal per spell from a high line and ${per(iCap.deep.xgFor, iCap.deep.runs, 2)} from a deep one.`,
-        `Dropping deep takes away the ball in behind. It also hands them ${per(iCap.deep.thirdEntries - iCap.high.thirdEntries, iCap.high.runs)} more entries into our third each spell, and more crosses to defend.`,
-        'A deep line asks more of whoever is heading the ball away. A high line asks more of whoever has to turn and run.',
-      ],
-      basis: basis(iCap.high, 'at each line height'),
+      basis: basis(successor, `without ${cap.name}`, sp),
     },
 
     // ---- Development
@@ -134,33 +153,25 @@ export function buildEvidence(sc: RescueScenario, insights: Insights): EvidenceC
       id: 'dev-kid',
       role: 'development',
       title: `${kid.name}: what we actually know`,
+      headline: `${kid.name} is the quickest defender we have and the least proven: ${plural(successor.spells, 'spell')} cannot tell you which matters more.`,
       lines: [
-        `He is ${kid.age} and has played very little senior football. He is the quickest defender at the club.`,
-        `In the air he has won ${headers(iKid.high)} of his headers against a centre forward of this size. ${cap.name} wins ${pct(iCap.high.headersWon, iCap.high.headersLost)}.`,
-        `With him at centre-back their chances were worth about ${per(iKid.high.xgAgainst, iKid.high.runs, 2)} of a goal a spell, against ${per(iCap.high.xgAgainst, iCap.high.runs, 2)} with ${cap.name}. That gap could be noise.`,
+        `He is ${kid.age}. In those spells he ${headers(successor)}. ${cap.name} ${headers(high)} in December.`,
+        `There were ${races(successor)}.`,
+        'If the board sells and nobody arrives, he plays tonight whether we planned it or not.',
       ],
-      basis: basis(iKid.high, 'with him at centre-back'),
+      basis: basis(successor, 'of senior football', sp),
     },
     {
       id: 'dev-promise',
       role: 'development',
       title: 'What he needs from us',
+      headline: `He needs a start to develop, and the board can promise him Saturday's against ${sc.fixtureTwo.opponent.name}.`,
       lines: [
-        'He will not improve on the bench, and one more passage of him will tell us more than this whole report.',
-        `The board can promise him a start in the next match. If ${cap.name} stays, that means leaving out ${playerById(sc, sc.partnerId).name}.`,
-        'A promise goes in the minutes. He will know if we break it, and so will the supporters.',
+        'The promise is for Saturday, not tonight. It goes in the minutes and he will be told.',
+        `If ${cap.name} stays, keeping it means leaving out ${cap.name} or ${partner.name} on Saturday. That will be a vote on the day.`,
+        'One more match of him will tell us more than this whole report.',
       ],
       basis: 'Conversation with the player and the academy coach.',
-    },
-    {
-      id: 'dev-default',
-      role: 'development',
-      title: 'If we sell and nobody arrives',
-      lines: [
-        `${kid.name} starts whether we promised it or not: he is the only other centre-back we have.`,
-        `That is the real risk in waiting for ${lead.name}. It is also the cheapest way to find out if ${kid.name} is ready.`,
-      ],
-      basis: 'The squad list.',
     },
 
     // ---- Analysis
@@ -168,37 +179,103 @@ export function buildEvidence(sc: RescueScenario, insights: Insights): EvidenceC
       id: 'ana-prevents',
       role: 'analysis',
       title: `What ${cap.name} still prevents`,
+      headline: `${cap.name} wins the first header about ${Math.round((high.headersWon / Math.max(1, high.headersWon + high.headersLost)) * 10)} times in 10. That is what we would be selling.`,
       lines: [
-        `Their keeper kicks long to ${target.name} more than half the time. ${cap.name} wins ${headers(iCap.high)} of those first headers.`,
-        `${firm.name} wins ${headers(iFirm.high)} in the same matches. ${lead.name}: ${headers(iLead.high)}.`,
+        `In December he ${headers(high)}.`,
+        `${sc.opponent.name} go long to ${target.name}: watched against another side, they hit ${plural(castleton.longBalls, 'long ball')} and ${plural(castleton.crosses, 'cross', 'crosses')} in ${castleton.spells} spells.`,
         'Every header lost is a second ball dropping in front of our goal.',
       ],
-      basis: `${basis(iCap.high, 'for the captain')} ${iLead.high.runs < 20 ? `Only ${iLead.high.runs} for ${lead.name}.` : ''}`.trim(),
+      basis: `${basis(high, 'of ours in December', sp)} ${sc.opponent.name}: ${castleton.spells} spells against another side.`,
       clipId: clip('header'),
     },
     {
       id: 'ana-exposed',
       role: 'analysis',
       title: 'Where they get at him',
+      headline: `Opponents aim at ${cap.name}'s channel more than anywhere else, and he loses about one race in ${Math.max(2, Math.round(high.racesFaced / Math.max(1, high.racesLost)))}.`,
       lines: [
-        `${cap.name} is the slowest outfield player we have. When a ball is played into his channel he does not catch the runner.`,
-        `From a high line they tried it ${per(iCap.high.behindTried, iCap.high.runs)} times a spell. From a deep line there is no space to try.`,
-        'The other three react quickly because he tells them to. That hides the problem more often than it should.',
+        `December: ${races(high)}. Those chances were worth about ${(high.raceValue / Math.max(1, high.racesLost)).toFixed(2)} of a goal each.`,
+        `He is the slowest outfield player we have. His positioning keeps most of it away from him.`,
+        `${quick[0]!.name} and ${quick[1]!.name} are the two quickest players on the pitch tonight. Against another side ${sc.opponent.name} tried ${plural(castleton.behindTried, 'ball')} in behind in ${castleton.spells} spells.`,
       ],
-      basis: basis(iCap.high, 'from a high line'),
+      basis: basis(high, 'of ours in December, all from a high line', sp),
       clipId: clip('behind'),
     },
+  ];
+}
+
+/** What is known on the club day, after the first match. */
+export interface DayFacts {
+  cashK: number;
+  wageRoomK: number;
+  /** The centre-back who started in the captain's place (or the captain). */
+  starter: { name: string; headersWon: number; headersLost: number; racesFaced: number; racesLost: number };
+  kid: { name: string; played: boolean; headersWon: number; headersLost: number; racesFaced: number; racesLost: number };
+  result: string;
+  behindTried: number;
+  behindReached: number;
+  /** The moment from the first match worth watching again. */
+  incident: { clipId: string; clock: string; text: string } | null;
+  promiseTerms: string | null;
+  captainAtClub: boolean;
+}
+
+/** One short item per department for the club day, built from what actually happened. */
+export function buildDayEvidence(sc: RescueScenario, ins: Insights, f: DayFacts): EvidenceCard[] {
+  const opp = sc.fixtureTwo.opponent;
+  const quick = [...opp.players].sort((a, b) => b.pace - a.pace).slice(0, 2);
+  const n = ins.northgate;
+  const cap = playerById(sc, sc.captainId);
+  const sp = spellText(sc);
+  const duels = (p: { headersWon: number; headersLost: number; racesFaced: number; racesLost: number }) =>
+    `contested ${plural(p.headersWon + p.headersLost, 'header')} and won ${p.headersWon}; ${p.racesFaced ? `${plural(p.racesFaced, 'ball')} went in behind into his channel and the runner beat him to ${p.racesLost}` : 'no ball went in behind into his channel'}`;
+  return [
     {
-      id: 'ana-opponent',
-      role: 'analysis',
-      title: `${sc.opponent.name}: what is coming`,
+      id: 'day-rec',
+      role: 'recruitment',
+      title: 'Where the money stands',
+      headline: `Nothing is on the table for Saturday: we hold ${money(f.cashK)} and have ${money(f.wageRoomK)} a week of wage room.`,
+      lines: ['The window is open, but no deal can be done in time for this match. The eleven comes from who is here.'],
+      basis: 'The accounts as they stand today.',
+    },
+    {
+      id: 'day-tac',
+      role: 'tactics',
+      title: `${opp.name}: a different problem`,
+      headline: `${opp.name} will give us the ball and leave ${quick[0]!.name} and ${quick[1]!.name} on halfway: the danger is the moment we lose it.`,
       lines: [
-        `${quick[0]!.name} and ${quick[1]!.name} are the two quickest players on the pitch. They wait on the last defender.`,
-        `${target.name} is their target for anything long. He is good in the air and will also drop off to link play.`,
-        'If we sit deep they will put crosses in. If we push up they will look over the top.',
+        `Watched against a side holding a high line, they played ${plural(n.behindTried, 'ball')} in behind in ${n.spells} spells and the runner got there ${plural(n.behindReached, 'time')}.`,
+        `That is about ${rate(n.behindTried, n)} a spell. ${sc.opponent.name} managed about ${rate(ins.castleton.behindTried, ins.castleton)}.`,
+        'They defend deep and head crosses away. We will have time on the ball at the back and space behind us if it is given away.',
+        'Rest defence in training keeps the back four deeper while we attack. A deep line all match does the same and costs us more going forward.',
       ],
-      basis: 'Three of their recent matches.',
+      basis: `${basis(n, `of ${opp.name} against another side`, sp)}`,
+    },
+    {
+      id: 'day-dev',
+      role: 'development',
+      title: `${f.kid.name} after Tuesday`,
+      headline: f.kid.played
+        ? `${f.kid.name} has now played: on Tuesday he ${duels(f.kid)}.`
+        : `${f.kid.name} did not play on Tuesday and is fresh. He is still the quickest defender we have.`,
+      lines: [
+        f.promiseTerms ? `The board's promise is due: ${f.promiseTerms}` : 'The board made him no promise. Picking him or not is a football decision only.',
+        `${opp.name}'s forwards are quicker than Tuesday's. Pace matters more on Saturday than heading does.`,
+      ],
+      basis: f.kid.played ? 'One spell on Tuesday. It happened, but it is one spell.' : 'Nothing new since the meeting.',
+    },
+    {
+      id: 'day-ana',
+      role: 'analysis',
+      title: 'One moment from Tuesday',
+      headline: f.incident ? `Watch ${f.incident.clock} again before you pick the back four: ${f.incident.text}` : `Tuesday gave us nothing clear to learn from at the back: ${f.starter.name} ${duels(f.starter)}.`,
+      lines: [
+        `${f.starter.name} on Tuesday: ${duels(f.starter)}.`,
+        `${sc.opponent.name} played ${plural(f.behindTried, 'ball')} in behind us and the runner got there ${plural(f.behindReached, 'time')}. It finished ${f.result}.`,
+        f.captainAtClub ? `${cap.name} is still here. Whether he should face ${quick[0]!.name} is the question.` : `${cap.name} has gone. The question is who partners whom.`,
+      ],
+      basis: 'One spell on Tuesday. Decide for yourselves what it shows.',
+      clipId: f.incident?.clipId,
     },
   ];
-  return cards;
 }

@@ -24,6 +24,7 @@ const PHASE_TITLE = {
   aftermath: 'The board meeting',
   matchday: 'Matchday',
   review: 'After the match',
+  clubday: 'Thursday: the team sheet',
 } as const;
 
 export function RoomScreen({ state }: { state: ConnState }) {
@@ -68,7 +69,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
     }
   };
 
-  const meeting = room.phase === 'meeting' || room.phase === 'aftermath';
+  const meeting = room.phase === 'meeting' || room.phase === 'aftermath' || room.phase === 'clubday';
   const voteBar = ballot ? (
     <VoteBar
       ballot={ballot}
@@ -95,7 +96,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
           {copied ? 'Link copied' : 'Copy invite link'}
         </button>
         <div className="phase" data-testid="phase">
-          {PHASE_TITLE[room.phase]}
+          {room.phase === 'matchday' ? (room.fixture === 1 ? 'Tuesday: matchday' : 'Saturday: matchday') : PHASE_TITLE[room.phase]}
         </div>
         <div className={`conn ${online ? 'ok' : 'bad'}`} role="status">
           <span className="lamp" />
@@ -151,7 +152,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             </div>
           </div>
 
-          <div className="screen">
+          <div className={`screen${review && !room.tv ? ' reviewing' : ''}`}>
             <Suspense fallback={<div className="pitch-loading">Tuning the TV…</div>}>
               <PitchView info={match} />
             </Suspense>
@@ -167,8 +168,12 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 </h2>
                 <ul className="briefing">
                   <li>
-                    We are <b style={{ color: '#ff8fa3' }}>{match.home.name}</b>, attacking left to right. Their keeper has the ball.
+                    We are <b style={{ color: '#ff8fa3' }}>{match.home.name}</b>, attacking left to right.{' '}
+                    {room.fixture === 1
+                      ? 'Their keeper has the ball.'
+                      : `${match.away.name} will sit deep and leave two forwards on halfway. We have the ball.`}
                   </li>
+                  {room.fixture === 2 && <li>Training this week: {room.training ?? 'no focus chosen'}.</li>}
                   {changed.length ? (
                     changed.map((s) => (
                       <li key={s.name}>
@@ -187,15 +192,37 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
               </div>
             )}
 
-            {review && (
+            {review && !room.tv && (
               <div className="pitch-overlay review" data-testid="review">
-                <p className="eyebrow">What your decisions led to</p>
                 <h2>{review.headline}</h2>
-                <ol className="consequences">
-                  {review.consequences.map((c) => (
-                    <li key={c}>{c}</li>
-                  ))}
-                </ol>
+                <div className="review-cols">
+                  <section>
+                    <p className="eyebrow">What the board decided</p>
+                    <ol className="consequences">
+                      {review.decided.map((c) => (
+                        <li key={c}>{c}</li>
+                      ))}
+                    </ol>
+                  </section>
+                  <section>
+                    <p className="eyebrow">What happened</p>
+                    <ul className="happened">
+                      {review.happened.map((c) => (
+                        <li key={c}>{c}</li>
+                      ))}
+                    </ul>
+                  </section>
+                </div>
+                {review.incidents.length > 0 && (
+                  <div className="incidents">
+                    <p className="eyebrow">Watch it again and argue</p>
+                    {review.incidents.map((inc) => (
+                      <button key={inc.clipId} className="btn small" disabled={!online} onClick={() => connection.send({ type: 'play_clip', clipId: inc.clipId })}>
+                        {inc.clock} {inc.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <table className="numbers">
                   <thead>
                     <tr>
@@ -215,12 +242,26 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                   </tbody>
                 </table>
                 <p className="muted small">
-                  One passage is a small sample. Play it again with the same eleven to see how much was luck. Your decisions
-                  are saved either way.
+                  The left column is what your votes caused. The right is one spell of football: whether a different vote
+                  would have changed it is for you to argue.
                 </p>
-                <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
-                  Play the same passage again
-                </button>
+                <div className="review-actions">
+                  {review.next === 'clubday' ? (
+                    <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
+                      On to Thursday: pick the team for Saturday
+                    </button>
+                  ) : (
+                    <span className="saved">The week is saved. Come back to this room any time.</span>
+                  )}
+                  <button className="btn" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
+                    Play this spell again
+                  </button>
+                </div>
+              </div>
+            )}
+            {room.tv && (
+              <div className="clip-tag">
+                Clip · {room.tv.title}
               </div>
             )}
           </div>
@@ -293,6 +334,14 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
         )}
 
         <Eleven lineup={room.lineup} title="Our defence today" />
+
+        {room.promises.map((p) => (
+          <article key={p.terms} className={`promise-card ${p.status}`} data-testid="promise">
+            <p className="report-dept">A promise {p.status === 'due' ? 'coming due' : p.status}</p>
+            <h4>{p.terms}</h4>
+            <p>{p.detail}</p>
+          </article>
+        ))}
 
         <section className="panel">
           <h3 className="plate">How we got here</h3>

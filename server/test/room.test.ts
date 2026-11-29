@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MEETING_BALLOT_DURATION_MS, ROLE_IDS } from '@fc/shared';
+import { replayFrames } from '@fc/sim';
 import { Room } from '../src/room';
 import { code, setup, testWorld } from './helpers';
 
@@ -189,14 +190,14 @@ describe('from the decision to the match and back', () => {
     expect(back.view(clock.now, members[0]!.id).decisions).toEqual(room.view(clock.now, members[0]!.id).decisions);
   });
 
-  it('plays the passage with the chosen eleven, takes a tactical vote, and traces it in the review', () => {
+  it('plays the passage with the chosen eleven, takes a tactical vote, and can be played back exactly', () => {
     const { room, members, clock, pass } = play('firm');
-    pass('promise.make');
     pass('meeting.close');
-    expect(room.view(clock.now, members[0]!.id).lineup.map((s) => s.name)).toEqual(['Pryce', 'Adeyemi', 'Maddox', 'Reyes', 'Soto']);
+    expect(room.view(clock.now, members[0]!.id).lineup.map((s) => s.name)).toEqual(['Pryce', 'Adeyemi', 'Maddox', 'Brennan', 'Soto']);
     expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed'); // not before kick-off
     room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
     clock.run(3000);
+    const tick = room.match.tick;
     const ballotId = pass('line.drop');
     expect(room.match.teamLine.home).toBe('deep');
     expect(room.match.appliedInstructionIds).toEqual([ballotId]);
@@ -209,16 +210,13 @@ describe('from the decision to the match and back', () => {
 
     clock.run(sc.passage.durationSec * 1000);
     expect(room.phase).toBe('review');
-    const review = room.view(clock.now, members[0]!.id).review!;
-    expect(review.consequences[0]).toBe('The board sold Hallam (2–0, proposed by Ana).');
-    expect(review.consequences[1]).toMatch(/signed Maddox \(2–0, proposed by Ana\), who started in his place/);
-    expect(review.consequences.join(' ')).toMatch(/Reyes was promised a start .* Promise kept/);
-    expect(review.consequences.join(' ')).toMatch(/voted 2–0 to drop defensive line/);
-    expect(review.numbers.map((n) => n.label)).toContain('Balls in behind tried / reached');
+    // A clip is the match plus a time range: playing it back from the start lands on the same final positions.
+    const end = room.frame();
+    const again = replayFrames(room.def, [{ tick, instruction: { id: ballotId, type: 'lineHeight', team: 'home', value: 'deep' } }], end.tick, end.tick, end.run);
+    expect(again).toHaveLength(1);
+    expect({ ...again[0], phase: end.phase }).toEqual(end);
 
-    // The review survives a restart, and the same passage can be set up again with the same eleven.
-    const after = restart(room, clock.now);
-    expect(after.view(clock.now, members[0]!.id).review).toEqual(review);
+    // The same passage can be set up again with the same eleven; the club's decisions stand.
     room.handle(members[0]!.id, { type: 'restart_passage' }, clock.now);
     expect(room.phase).toBe('matchday');
     expect(room.match.tick).toBe(0);
@@ -234,6 +232,201 @@ describe('from the decision to the match and back', () => {
     expect(back.ballot).toBeNull();
     expect(back.club.bid).toBe('open');
     expect(back.logText().at(-1)).toMatch(/has lapsed/);
+  });
+});
+
+describe('the week: review, club day and the second match', () => {
+  const kid = sc.promise.playerId;
+
+  /** Through the meeting and the first match, to its review. */
+  function toFirstReview(branch: 'keep' | 'firm' | 'wait', opts: { promise?: boolean; roll?: number } = {}) {
+    const s = setup(['Ana', 'Ben'], opts.roll ?? 0);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    if (branch !== 'keep') pass('bid.accept');
+    if (branch === 'firm') pass('firm.sign');
+    if (opts.promise) pass('promise.make');
+    pass('meeting.close');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    if (branch === 'wait' && room.club.lead === 'available') pass('lead.sign');
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.passage.durationSec * 1000 + 200);
+    expect(room.phase).toBe('review');
+    return s;
+  }
+
+  function toSecondReview(s: ReturnType<typeof setup>) {
+    s.pass('day.close');
+    s.clock.run(200);
+    expect(s.room.phase).toBe('matchday');
+    s.room.handle(s.members[0]!.id, { type: 'kick_off' }, s.clock.now);
+    s.clock.run(sc.fixtureTwo.passage.durationSec * 1000 + 200);
+    expect(s.room.phase).toBe('review');
+  }
+
+  it('keeps what the board caused apart from what then happened, and offers the moments as clips', () => {
+    const { room, members, clock } = toFirstReview('firm');
+    const review = room.view(clock.now, members[0]!.id).review!;
+    expect(review.decided).toEqual([
+      'The board sold Hallam (2–0, proposed by Ana).',
+      "It signed Maddox (2–0, proposed by Ana). He started in Hallam's place.",
+    ]);
+    // Observations are counts. Nothing says what Hallam would have done.
+    expect(review.happened[0]).toMatch(/^Maddox (contested \d+ headers? and won \d+|did not contest a header); /);
+    expect(review.happened.join(' ')).not.toMatch(/Hallam|usually|because|cost/i);
+    expect(review.next).toBe('clubday');
+    expect(review.incidents.length).toBeGreaterThan(0);
+
+    // Anyone can put a moment on the TV; it is this match played back around that tick.
+    const frames: number[] = [];
+    room.setListener({ roomChanged() {}, ping() {}, callout() {}, dirty() {}, matchChanged() {}, frame: (f) => frames.push(f.tick) });
+    room.handle(members[1]!.id, { type: 'play_clip', clipId: review.incidents[0]!.clipId }, clock.now);
+    expect(room.view(clock.now, members[0]!.id).tv!.title).toContain(review.incidents[0]!.text);
+    clock.run(13_000);
+    expect(frames.length).toBeGreaterThan(60);
+    expect(code(() => room.handle(members[1]!.id, { type: 'play_clip', clipId: 'incident:2:0' }, clock.now))).toBe('bad_request');
+  });
+
+  it.each([
+    ['keep', 0, 'Hallam', 4000],
+    ['firm', 0, 'Maddox', 5400],
+    ['wait', 0, 'Varga', 4600],
+    ['wait', 0.99, 'Reyes', 9200],
+  ] as const)('%s (roll %s) opens a coherent next day, before and after a restart', (branch, roll, starter, cash) => {
+    const { room, members, clock } = toFirstReview(branch, { roll });
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    const check = (r: Room) => {
+      const ana = r.view(clock.now, members[0]!.id);
+      const ben = r.view(clock.now, members[1]!.id);
+      expect(ana.phase).toBe('clubday');
+      expect(ana.opponentName).toBe('Northgate');
+      expect(ana.lineup[2]!.name).toBe(starter); // the eleven carries forward
+      expect(ana.finance.cashK).toBe(cash);
+      expect(ana.clockSecondsLeft).toBeGreaterThan(200);
+      // One short item per department, split across the two desks.
+      expect([...ana.desk, ...ben.desk].map((c) => c.id).sort()).toEqual(['day-ana', 'day-dev', 'day-rec', 'day-tac']);
+      expect(ana.desk.every((c) => c.headline.length > 20)).toBe(true);
+      expect(ana.physio.join(' ')).toMatch(branch === 'keep' ? /Hallam \(34\): fit to start, but about \d% short of his usual pace/ : /Reyes: (fresh|played)/);
+      expect(ana.proposals.map((p) => p.actionId)).toEqual(expect.arrayContaining(['train:recovery', 'train:restDefence', 'train:buildup', 'day.close']));
+      expect(ana.proposals.filter((p) => p.actionId.startsWith('select:')).length).toBe(starter === 'Reyes' ? 0 : 2);
+      expect(ana.promises).toEqual([]);
+    };
+    check(room);
+    const back = restart(room, clock.now);
+    for (const m of back.members) back.setConnected(m.id, true, clock.now);
+    check(back);
+  });
+
+  it('lets the board change one place and one training focus, and Saturday is played that way', () => {
+    const s = toFirstReview('keep');
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    const tired = room.view(clock.now, members[0]!.id).physio.find((l) => l.startsWith('Hallam'))!;
+    expect(tired).toMatch(/short of his usual pace/);
+
+    pass(`select:${kid}:${sc.partnerId}`);
+    pass('train:restDefence');
+    let view = room.view(clock.now, members[0]!.id);
+    expect(view.lineup.map((x) => x.name)).toEqual(['Pryce', 'Adeyemi', 'Hallam', 'Reyes', 'Soto']);
+    expect(view.lineup[3]!.note).toMatch(/Picked ahead of Brennan by a 2–0 vote, proposed by Ana/);
+    expect(view.bench.map((b) => b.name)).toEqual(['Brennan']);
+    expect(view.training).toBe('Train rest defence');
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'train:restDefence' }, clock.now))).toBe('not_allowed');
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: `select:${kid}:${sc.partnerId}` }, clock.now))).toBe('not_allowed'); // he is already in
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'select:pryce:hallam' }, clock.now))).toBe('bad_request');
+
+    // A restart in the middle of the club day keeps the changed eleven and the clock.
+    const mid = restart(room, clock.now);
+    expect(mid.view(clock.now, members[0]!.id).lineup).toEqual(view.lineup);
+    expect(mid.view(clock.now, members[0]!.id).training).toBe('Train rest defence');
+
+    toSecondReview(s);
+    expect(room.fixture).toBe(2);
+    expect(room.def.away.name).toBe('Northgate');
+    expect(room.def.away.counter).toBe(true);
+    expect(room.def.home.restDefence).toBe(true);
+    expect(room.def.home.players[3]!.name).toBe('Reyes');
+    expect(room.def.home.players[slot]!.pace).toBeLessThan(6.1); // Hallam is carrying Tuesday
+    view = room.view(clock.now, members[0]!.id);
+    expect(view.review!.decided).toEqual([
+      'The board voted to start Reyes instead of Brennan (2–0, proposed by Ana).',
+      'It chose to train rest defence (2–0, proposed by Ana).',
+    ]);
+    expect(view.review!.next).toBe('end');
+    expect(view.review!.happened.some((h) => h.startsWith('Reyes '))).toBe(true);
+
+    // After a restart the save remembers both matches and what was decided.
+    const after = restart(room, clock.now);
+    expect(after.view(clock.now, members[0]!.id).review).toEqual(view.review);
+    expect(after.view(clock.now, members[0]!.id).decisions.map((d) => d.label)).toEqual(view.decisions.map((d) => d.label));
+  });
+
+  it('a recovery week gives tired legs most of their pace back', () => {
+    const paceWith = (training?: 'train:recovery') => {
+      const s = toFirstReview('keep');
+      s.room.handle(s.members[0]!.id, { type: 'next_day' }, s.clock.now);
+      if (training) s.pass(training);
+      s.pass('day.close');
+      s.clock.run(200);
+      return s.room.def.home.players[slot]!.pace;
+    };
+    const tired = paceWith();
+    const rested = paceWith('train:recovery');
+    expect(tired).toBeLessThan(5.9);
+    expect(rested).toBeGreaterThan(tired + 0.15);
+    expect(rested).toBeLessThanOrEqual(6.1);
+  });
+
+  it('shows the exact terms of a promise before the vote, and records it as kept', () => {
+    const s = toFirstReview('keep', { promise: true });
+    const { room, members, clock, pass } = s;
+    expect(room.view(clock.now, members[0]!.id).review!.decided.at(-1)).toBe('It promised Reyes a start on Saturday (2–0, proposed by Ana).');
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    const view = room.view(clock.now, members[0]!.id);
+    expect(view.promises).toEqual([
+      { terms: 'The board promised Reyes a start against Northgate.', status: 'due', detail: 'Approved 2–0 on Tuesday, proposed by Ana.' },
+    ]);
+    const proposal = (id: string) => view.proposals.find((p) => p.actionId === id)!;
+    expect(proposal('day.close').terms).toMatch(/promised Reyes a start against Northgate\. Approved 2–0 on Tuesday, proposed by Ana\. He is NOT in this eleven: handing it in breaks the promise/);
+    expect(proposal(`select:${kid}:${sc.partnerId}`).terms).toMatch(/This selection keeps that promise/);
+    expect(proposal(`select:${kid}:${sc.captainId}`).terms).toMatch(/Marlow takes the armband.*keeps that promise/);
+
+    pass(`select:${kid}:${sc.captainId}`); // the captain makes way
+    expect(room.currentXi().captainId).toBe(sc.viceCaptainId);
+    toSecondReview(s);
+    const after = room.view(clock.now, members[0]!.id);
+    expect(after.promises[0]).toMatchObject({ status: 'kept', detail: expect.stringMatching(/thanked the board/) });
+    expect(after.review!.decided.join(' ')).toMatch(/The promise to Reyes was kept/);
+    expect(room.logText().join(' ')).toMatch(/Promise kept/);
+  });
+
+  it('records a broken promise with a proportionate response, and remembers it after a restart', () => {
+    const s = toFirstReview('firm', { promise: true });
+    const { room, members, clock } = s;
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    toSecondReview(s); // the team sheet goes in without him
+    const check = (r: Room) => {
+      const v = r.view(clock.now, members[0]!.id);
+      expect(v.promises[0]).toMatchObject({ status: 'broken', detail: expect.stringMatching(/left out after being promised this match/) });
+      expect(v.review!.decided.join(' ')).toMatch(/The promise to Reyes was broken/);
+      expect(r.club.promise).toBe('broken');
+      expect(r.club.roster).toContain(kid); // he is disappointed, not gone
+    };
+    check(room);
+    check(restart(room, clock.now));
+  });
+
+  it('hands in the eleven as it stands when the club day runs out of time', () => {
+    const { room, members, clock } = toFirstReview('keep');
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    room.handle(members[0]!.id, { type: 'propose', actionId: 'train:buildup' }, clock.now);
+    clock.run(sc.fixtureTwo.daySec * 1000 + 200);
+    expect(room.phase).toBe('matchday');
+    expect(room.fixture).toBe(2);
+    expect(room.ballot).toBeNull();
+    expect(room.club.training).toBeNull(); // the vote was still open when the sheet went in
+    expect(room.def.home.players.map((p) => p.name).slice(0, 5)).toEqual(['Pryce', 'Adeyemi', 'Hallam', 'Brennan', 'Soto']);
   });
 });
 

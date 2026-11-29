@@ -1,0 +1,193 @@
+// Two people, every department between them, at normal speed: the whole week.
+// This is the run where reading load hurts most, so each seat "reads" at a
+// fixed pace before it is allowed to speak or vote, and the script times how
+// long it takes each of them to have a recommendation.
+//
+//   npm run build && npm start           (or npm run dev)
+//   BASE=http://localhost:8787 node playtest/two-seats.cjs
+//
+// Takes about fifteen minutes. Options: BASE, OUT, WPM (reading speed, default 220).
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const BASE = process.env.BASE || 'http://localhost:5173';
+const OUT = path.resolve(process.env.OUT || path.join(__dirname, 'out-two'));
+const WPM = Number(process.env.WPM || 220);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const started = Date.now();
+const at = () => { const s = Math.floor((Date.now() - started) / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const say = (...a) => console.log(at(), ...a);
+const words = (t) => t.trim().split(/\s+/).filter(Boolean).length;
+const notes = [];
+const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch();
+  const problems = [];
+  const person = async (name) => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
+    return { name, page };
+  };
+  const room = (p) => p.page.evaluate(() => window.__fc.getState().room);
+  const shot = (p, f) => p.page.screenshot({ path: path.join(OUT, f) });
+  const join = async (p, code) => {
+    await p.page.goto(code ? `${BASE}/?room=${code}` : BASE);
+    await p.page.getByPlaceholder('e.g. Sam').fill(p.name);
+    await p.page.getByRole('button', { name: code ? `Join room ${code}` : 'Create room' }).click();
+    await p.page.getByTestId('phase').waitFor();
+  };
+  /** Read for as long as that many words take. */
+  const read = async (n) => sleep((n / WPM) * 60000);
+  const propose = (p, label) => p.page.getByRole('button', { name: label, exact: true }).click();
+  const vote = async (p, choice) => {
+    await p.page.getByTestId('ballot').waitFor();
+    // Read the exact terms before voting.
+    await read(words(await p.page.locator('.vote-terms').first().innerText().catch(() => '')));
+    await p.page.getByRole('button', { name: `Vote ${choice}` }).click();
+  };
+  const settled = (p, label) => p.page.waitForFunction((l) => { const r = window.__fc.getState().room; return !r.ballot && r.lastBallot && r.lastBallot.label === l; }, label, { timeout: 90000 });
+
+  const ana = await person('Ana'); // recruitment + development
+  const ben = await person('Ben'); // tactics + analysis
+  await join(ana);
+  const code = new URL(ana.page.url()).searchParams.get('room');
+  await join(ben, code);
+  say(`Room ${code}. Both read the secretary's handover.`);
+  await read(words((await room(ana)).handover.join(' ')));
+  await ana.page.getByRole('button', { name: 'Take Recruitment' }).click();
+  await ana.page.getByRole('button', { name: 'Take Development' }).click();
+  await ana.page.getByRole('button', { name: 'Open the meeting' }).click();
+  await ben.page.getByTestId('meeting-clock').waitFor();
+  const opened = Date.now();
+  say('The meeting opens: five minutes on the clock.');
+
+  // --- Reading load -----------------------------------------------------------------
+  for (const p of [ana, ben]) {
+    const r = await room(p);
+    const head = r.desk.reduce((n, c) => n + words(c.title) + words(c.headline), 0);
+    const all = head + r.desk.reduce((n, c) => n + words(c.lines.join(' ')) + words(c.basis), 0);
+    p.desk = r.desk;
+    p.head = head;
+    p.all = all;
+    note(`${p.name}'s desk`, `${r.desk.length} reports; first sentences ${head} words (${Math.round((head / WPM) * 60)} s); everything ${all} words (${Math.round((all / WPM) * 60)} s)`);
+  }
+  // Each reads every first sentence, then opens the evidence of the two reports their recommendation rests on.
+  const form = async (p, ids) => {
+    const extra = p.desk.filter((c) => ids.includes(c.id)).reduce((n, c) => n + words(c.lines.join(' ')) + words(c.basis), 0);
+    await read(p.head + extra);
+    for (const id of ids) await p.page.getByTestId(`report-${id}`).locator('summary').click();
+    p.readyAt = Date.now();
+    return Math.round((p.readyAt - opened) / 1000);
+  };
+  const [anaReady, benReady] = await Promise.all([form(ana, ['rec-firm', 'dev-kid']), form(ben, ['ana-prevents', 'ana-exposed'])]);
+  note('Time to a recommendation', `Ana ${anaReady} s, Ben ${benReady} s after the meeting opened`);
+  await shot(ana, '01-ana-desk-read.png');
+
+  // --- They disagree ---------------------------------------------------------------
+  await ana.page.getByTestId('report-rec-firm').getByRole('button', { name: 'Put on the table' }).click();
+  await ben.page.getByTestId('report-ana-prevents').getByRole('button', { name: 'Put on the table' }).click();
+  say('Ana tables the Maddox deal; Ben tables what Hallam prevents. Each reads the other\'s first sentence.');
+  await read(60);
+  await propose(ana, 'Sell Hallam to Harbour City');
+  note('Clock left at the first proposal', `${(await room(ana)).clockSecondsLeft} s of ${300}`);
+  await vote(ben, 'no');
+  await settled(ana, 'Sell Hallam to Harbour City');
+  say('Ana proposes selling. Ben votes no: 1–1, Hallam stays.');
+  await propose(ana, 'Promise Reyes a start');
+  await vote(ben, 'yes');
+  await settled(ana, 'Promise Reyes a start');
+  say('They agree on one thing: Reyes is promised Saturday.');
+  await propose(ben, 'Call the deadline now');
+  await vote(ana, 'yes');
+  await ana.page.waitForFunction(() => window.__fc.getState().room.phase === 'aftermath', null, { timeout: 60000 });
+  note('Meeting length', `${Math.round((Date.now() - opened) / 1000)} s from opening to the deadline being called`);
+  await ana.page.waitForFunction(() => window.__fc.getState().room.deals[2].status !== 'unknown', null, { timeout: 60000 });
+  await propose(ana, 'End the meeting and go to the match');
+  await vote(ben, 'yes');
+  await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 30000 });
+
+  // --- Tuesday -----------------------------------------------------------------------
+  await ben.page.getByRole('button', { name: 'Kick off' }).click();
+  say('Tuesday kicks off: four minutes, Hallam in the side, high line.');
+  await ana.page.getByTestId('review').waitFor({ timeout: 400000 });
+  let r = await room(ana);
+  say(`Tuesday ends ${r.review.headline}.`);
+  for (const line of r.review.happened) console.log(`      happened: ${line}`);
+  for (const inc of r.review.incidents) console.log(`      incident: ${inc.clock} ${inc.text}`);
+  await shot(ben, '02-ben-tuesday-review.png');
+  await read(words(r.review.decided.join(' ') + ' ' + r.review.happened.join(' ')));
+  const top = r.review.incidents[0];
+  if (top) {
+    await ben.page.locator('.incidents button').first().click();
+    say(`Ben puts ${top.clock} back on the TV: ${top.text}`);
+    await ana.page.waitForFunction(() => !window.__fc.getState().room.tv, null, { timeout: 40000 });
+  }
+
+  // --- Thursday ------------------------------------------------------------------------
+  await ana.page.getByRole('button', { name: /On to Thursday/ }).click();
+  await ben.page.getByTestId('meeting-clock').waitFor();
+  const thursday = Date.now();
+  for (const p of [ana, ben]) {
+    const d = (await room(p)).desk;
+    p.day = d;
+    await 0;
+    note(`${p.name}'s Thursday desk`, `${d.length} items, first sentences ${d.reduce((n, c) => n + words(c.headline), 0)} words`);
+  }
+  r = await room(ana);
+  await Promise.all([ana, ben].map((p) => read(p.day.reduce((n, c) => n + words(c.headline), 0) + words(r.physio.join(' ')) + words(r.promises.map((x) => x.terms + ' ' + x.detail).join(' ')))));
+  note('Time to a Thursday recommendation', `${Math.round((Date.now() - thursday) / 1000)} s`);
+
+  // The selection rests on what Tuesday showed: this is the thing to be able to name before Saturday.
+  const hallamLine = r.review ? '' : '';
+  const tuesday = (await ben.page.evaluate(() => window.__fc.getState().room.log.map((l) => l.text))).join(' ');
+  const hallamCaught = /got in behind Hallam/.test(tuesday) || /got in behind Hallam/.test(JSON.stringify(ben.day));
+  const hallamTired = r.physio.some((l) => /^Hallam.*short of his usual pace/.test(l));
+  const out = hallamCaught ? 'Hallam' : 'Brennan';
+  const why = hallamCaught
+    ? `On Tuesday a runner got in behind Hallam, the physio says he is ${hallamTired ? 'short of pace' : 'fine'}, and Northgate leave two quick forwards on halfway.`
+    : `On Tuesday nobody got in behind Hallam and he won his headers, so he keeps his place${hallamTired ? ' even though the physio says he is short of pace' : ''}; the promise costs Brennan his.`;
+  note('What Tuesday changed or strengthened', why);
+  await shot(ana, '03-ana-thursday.png');
+  await propose(ana, `Start Reyes instead of ${out}`);
+  await ben.page.getByTestId('ballot').waitFor();
+  await shot(ben, '04-ben-selection-vote.png');
+  await vote(ben, 'yes');
+  await settled(ana, `Start Reyes instead of ${out}`);
+  say(`They vote 2–0 to start Reyes instead of ${out}. The promise will be kept.`);
+  const focus = hallamCaught || out === 'Brennan' ? 'Train rest defence' : 'Train playing out';
+  await propose(ben, focus);
+  await vote(ana, 'yes');
+  await settled(ben, focus);
+  say(`Training: ${focus.toLowerCase()}.`);
+  await propose(ana, 'Hand in the team sheet');
+  await vote(ben, 'yes');
+  await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 30000 });
+  note('Thursday length', `${Math.round((Date.now() - thursday) / 1000)} s`);
+
+  // --- Saturday ------------------------------------------------------------------------
+  await ana.page.getByRole('button', { name: 'Kick off' }).click();
+  say('Saturday kicks off against Northgate.');
+  await sleep(20000);
+  await shot(ana, '05-ana-saturday-live.png');
+  await ben.page.getByTestId('review').waitFor({ timeout: 400000 });
+  r = await room(ben);
+  say(`Saturday ends ${r.review.headline}.`);
+  for (const line of r.review.decided) console.log(`      decided: ${line}`);
+  for (const line of r.review.happened) console.log(`      happened: ${line}`);
+  await shot(ben, '06-ben-final-review.png');
+  note('Whole flow', `${at()} from sitting down to the final review`);
+  note('Promise', `${r.promises[0].status}: ${r.promises[0].detail}`);
+
+  // Leave the seats behind so a restart check can come back to this save.
+  const seats = await Promise.all([ana, ben].map((p) => p.page.evaluate((c) => localStorage.getItem(`fc.seat.${c}`), code)));
+  fs.writeFileSync(path.join(OUT, 'save.json'), JSON.stringify({ code, seat: JSON.parse(seats[0]), headline: r.review.headline, decisions: r.decisions.map((d) => d.label), promise: r.promises[0].status, cashK: r.finance.cashK }, null, 2));
+  if (problems.length) console.log('browser errors:', problems.slice(0, 3));
+  await browser.close();
+})().catch((e) => {
+  console.error('RUN FAILED', e);
+  process.exit(1);
+});

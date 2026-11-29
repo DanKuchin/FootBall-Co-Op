@@ -1,6 +1,6 @@
-import type { LineHeight, TeamId } from '@fc/shared';
-import { applyInstruction, backLineX, createMatch, kickOff, step } from './engine';
-import type { MatchState, PassageDef, SimEvent } from './types';
+import type { LineHeight, MatchFrame, TeamId } from '@fc/shared';
+import { applyInstruction, backLineX, createMatch, kickOff, step, toFrame } from './engine';
+import type { MatchState, PassageDef, SimEvent, SimInstruction } from './types';
 
 // What happened in a passage, counted from the simulation's own events.
 // Goals are a noisy way to judge a defensive plan over a few minutes, so the
@@ -9,6 +9,9 @@ import type { MatchState, PassageDef, SimEvent } from './types';
 
 export interface TeamStats {
   passes: number;
+  crosses: number;
+  /** Long balls aimed at a forward (not crosses). */
+  longBalls: number;
   throughAttempts: number;
   throughCompleted: number;
   thirdEntries: number;
@@ -28,10 +31,24 @@ export interface PassageStats {
   away: TeamStats;
   /** Headers by player index (0..21). */
   headers: Record<number, { won: number; lost: number }>;
+  /**
+   * Recovery races by defender index: balls played in behind into his channel.
+   * `faced` is how often he was exposed; `lost` is how often the runner got
+   * there; `xg` is what the chances that followed were worth. Exposure and
+   * cost are counted separately on purpose.
+   */
+  races: Record<number, { faced: number; lost: number; xg: number }>;
+  /** The last race lost, while a chance from it could still follow. */
+  pending: { defender: number; tick: number; team: TeamId } | null;
 }
+
+/** Seconds after a lost race in which a shot still counts as coming from it. */
+const RACE_WINDOW_TICKS = 10 * 20;
 
 const emptyTeam = (): TeamStats => ({
   passes: 0,
+  crosses: 0,
+  longBalls: 0,
   throughAttempts: 0,
   throughCompleted: 0,
   thirdEntries: 0,
@@ -44,7 +61,7 @@ const emptyTeam = (): TeamStats => ({
   headersLost: 0,
 });
 
-export const emptyStats = (): PassageStats => ({ home: emptyTeam(), away: emptyTeam(), headers: {} });
+export const emptyStats = (): PassageStats => ({ home: emptyTeam(), away: emptyTeam(), headers: {}, races: {}, pending: null });
 
 const side = (idx: number): TeamId => (idx < 11 ? 'home' : 'away');
 
@@ -53,11 +70,26 @@ export function addEvent(stats: PassageStats, e: SimEvent): void {
     case 'pass': {
       const t = stats[side(e.from)];
       t.passes++;
-      if (e.through) t.throughAttempts++;
+      if (e.cross) t.crosses++;
+      else if (e.lofted) t.longBalls++;
+      if (e.through) {
+        t.throughAttempts++;
+        if (e.marker >= 0) (stats.races[e.marker] ??= { faced: 0, lost: 0, xg: 0 }).faced++;
+        stats.pending = e.marker >= 0 ? { defender: e.marker, tick: -1, team: side(e.from) } : null;
+      }
       break;
     }
     case 'received':
-      if (e.through) stats[side(e.by)].throughCompleted++;
+      if (e.through) {
+        stats[side(e.by)].throughCompleted++;
+        if (stats.pending && stats.pending.tick < 0) {
+          stats.races[stats.pending.defender]!.lost++;
+          stats.pending.tick = e.tick;
+        }
+      }
+      break;
+    case 'turnover':
+      stats.pending = null;
       break;
     case 'entry':
       if (e.zone === 'third') stats[e.team].thirdEntries++;
@@ -68,6 +100,11 @@ export function addEvent(stats: PassageStats, e: SimEvent): void {
       t.shots++;
       t.xg += e.xg;
       if (e.dist >= 22) t.longShots++;
+      const p = stats.pending;
+      if (p && p.tick >= 0 && p.team === side(e.by) && e.tick - p.tick <= RACE_WINDOW_TICKS) {
+        stats.races[p.defender]!.xg += e.xg;
+        stats.pending = null;
+      }
       break;
     }
     case 'goal':
@@ -119,4 +156,28 @@ export function runPassage(base: PassageDef, opts: RunOptions = {}): RunResult {
     opts.onTick?.(s, events);
   }
   return { stats, homeLineX: lineN ? lineSum / lineN : 0, final: s };
+}
+
+/** An instruction and the tick it was given at, so a match can be played back exactly. */
+export interface TimedInstruction {
+  tick: number;
+  instruction: SimInstruction;
+}
+
+/**
+ * Play a finished (or running) match again from its start and return the
+ * frames between two ticks. Because the simulation is deterministic, a clip
+ * is just a match plus a time range: nothing has to be recorded as it happens.
+ */
+export function replayFrames(def: PassageDef, instructions: TimedInstruction[], fromTick: number, toTick: number, run: number): MatchFrame[] {
+  const s = createMatch(def);
+  kickOff(s);
+  const frames: MatchFrame[] = [];
+  const queue = [...instructions].sort((a, b) => a.tick - b.tick);
+  while (s.phase === 'live' && s.tick < toTick) {
+    while (queue.length && queue[0]!.tick <= s.tick) applyInstruction(def, s, queue.shift()!.instruction);
+    step(def, s);
+    if (s.tick >= fromTick && s.tick % 2 === 0) frames.push({ ...toFrame(def, s, run), phase: 'live' });
+  }
+  return frames;
 }

@@ -227,24 +227,28 @@ export function Report({
         {from && <span> · shared by {from}</span>}
       </p>
       <h4>{card.title}</h4>
-      <ul>
-        {card.lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
+      <p className="headline">{card.headline}</p>
+      <details>
+        <summary>The evidence ({card.lines.length})</summary>
+        <ul>
+          {card.lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </details>
       <p className="basis">How solid: {card.basis}</p>
       {footer && <div className="report-actions">{footer}</div>}
     </article>
   );
 }
 
-export function Eleven({ lineup, title }: { lineup: LineupSlot[]; title: string }) {
+export function Eleven({ lineup, title, bench = [] }: { lineup: LineupSlot[]; title: string; bench?: LineupSlot[] }) {
   return (
     <section className="panel">
       <h3 className="plate">{title}</h3>
       <ul className="lineup">
-        {lineup.map((s) => (
-          <li key={s.position + s.number} className={s.note ? 'changed' : ''}>
+        {[...lineup, ...bench].map((s) => (
+          <li key={s.position + s.number} className={`${s.note ? 'changed' : ''}${bench.includes(s) ? ' benched' : ''}`}>
             <span className="shirt-no">{s.number}</span>
             <span className="lineup-name">
               {s.name}

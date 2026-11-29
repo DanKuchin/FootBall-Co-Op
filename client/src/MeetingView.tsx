@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { MAX_MEMBERS, money, type DealView } from '@fc/shared';
+import { MAX_MEMBERS, money, type DealView, type PreferencesView, type TrainingId } from '@fc/shared';
 import { connection, type ConnState } from './connection';
 import { PixelAvatar } from './PixelAvatar';
 import { BallotPaper, Eleven, Minutes, ROLE_SHORT, Report, Seats, mmss, roleHolder } from './parts';
@@ -97,6 +97,79 @@ function Deal({ deal }: { deal: DealView }) {
   );
 }
 
+const TRAINING_CHOICES: Array<[string, string]> = [
+  ['', 'Not sure yet'],
+  ['none', 'No focus'],
+  ['recovery', 'Recovery'],
+  ['restDefence', 'Rest defence'],
+  ['buildup', 'Playing out'],
+];
+
+/** Thursday: each member's own view, lodged privately before anyone talks. It binds nobody. */
+function OwnView({ prefs, online }: { prefs: PreferencesView; online: boolean }) {
+  const [pair, setPair] = useState('');
+  const [training, setTraining] = useState('');
+  const [editing, setEditing] = useState(false);
+  const mine = prefs.mine;
+  const lodge = () => {
+    const [a, b] = pair ? pair.split('+') : [null, null];
+    connection.send({ type: 'prefer', a: a ?? null, b: b ?? null, training: (training || null) as TrainingId | 'none' | null });
+    setEditing(false);
+  };
+  const label = mine
+    ? `${mine.pair ? (prefs.pairs.find((p) => p.a === mine.pair![0] && p.b === mine.pair![1])?.label ?? 'a pair') : 'not sure of the pair'}, ${TRAINING_CHOICES.find(([v]) => v === (mine.training ?? ''))![1].toLowerCase()}`
+    : '';
+  return (
+    <section className="panel own-view" data-testid="own-view">
+      <h3 className="plate">Your own view first</h3>
+      {mine && !editing ? (
+        <>
+          <p data-testid="own-view-lodged">
+            Lodged: <b>{label}</b>. Nobody sees this until the team sheet is in.
+          </p>
+          <button className="link" onClick={() => setEditing(true)}>
+            Change it (only until the board starts voting)
+          </button>
+        </>
+      ) : (
+        <>
+          <p>
+            Before anyone talks: read your desk, then say who should play centre-back on Saturday and what we should
+            train. It is private and it binds nobody.
+          </p>
+          <label className="field">
+            <span>Centre-backs</span>
+            <select aria-label="Centre-backs" value={pair} onChange={(e) => setPair(e.target.value)}>
+              <option value="">Not sure yet</option>
+              {prefs.pairs.map((p) => (
+                <option key={p.label} value={`${p.a}+${p.b}`}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Training</span>
+            <select aria-label="Training" value={training} onChange={(e) => setTraining(e.target.value)}>
+              {TRAINING_CHOICES.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="btn primary wide" disabled={!online} onClick={lodge}>
+            Lodge my view
+          </button>
+        </>
+      )}
+      {prefs.waitingFor.length > 0 && (
+        <p className="muted small">Voting opens when everyone has lodged a view (waiting for {prefs.waitingFor.join(' and ')}), or after a minute.</p>
+      )}
+    </section>
+  );
+}
+
 /** The meeting: your desk, the shared table, and the decisions the board can take. */
 export function MeetingView({ state }: { state: ConnState }) {
   const room = state.room!;
@@ -106,6 +179,7 @@ export function MeetingView({ state }: { state: ConnState }) {
   const me = room.members.find((m) => m.id === you.memberId);
   const after = room.phase === 'aftermath';
   const day = room.phase === 'clubday';
+  const monday = room.phase === 'monday';
   const nameOf = (id: string) => room.members.find((m) => m.id === id)?.name ?? 'Someone';
   const onTable = new Set(room.table.map((t) => t.card.id));
   const myRoles = room.roles.filter((r) => me?.roles.includes(r.id));
@@ -116,10 +190,12 @@ export function MeetingView({ state }: { state: ConnState }) {
   return (
     <div className="meeting">
       <div className={`meeting-clock${urgent ? ' urgent' : ''}`} data-testid="meeting-clock">
-        <span className="eyebrow">{day ? 'Thursday' : after ? 'After the deadline' : 'Before the deadline'}</span>
-        <strong>{mmss(room.clockSecondsLeft ?? 0)}</strong>
+        <span className="eyebrow">{monday ? 'Monday' : day ? 'Thursday' : after ? 'After the deadline' : 'Before the deadline'}</span>
+        {!monday && <strong>{mmss(room.clockSecondsLeft ?? 0)}</strong>}
         <span>
-          {day
+          {monday
+            ? 'An offer has come in for one of ours. It needs an answer today, and either answer ends the week.'
+            : day
             ? `until the team sheet for ${room.opponentName} goes in as it stands. One place and one training focus are worth arguing about.`
             : after
               ? 'until the meeting ends and the eleven is set.'
@@ -151,7 +227,7 @@ export function MeetingView({ state }: { state: ConnState }) {
             </div>
           )}
 
-          {!day && (
+          {(!day || monday) && (
             <div className="deals">
               {room.deals.map((d) => (
                 <Deal key={d.id} deal={d} />
@@ -160,7 +236,7 @@ export function MeetingView({ state }: { state: ConnState }) {
           )}
 
           <div className="finance" data-testid="finance">
-            {day && room.lastResult && <span>{room.lastResult}</span>}
+            {(day || monday) && room.meta.results.map((r) => <span key={r}>{r}</span>)}
             <span>
               Transfer funds <b>{money(room.finance.cashK)}</b>
             </span>
@@ -218,10 +294,13 @@ export function MeetingView({ state }: { state: ConnState }) {
         </section>
 
         <section className="col">
-          {day ? (
+          {day && room.preferences && <OwnView prefs={room.preferences} online={online} />}
+          {monday ? (
+            <p className="intro">Each of you has one item. One of you has spoken to the player. Say what you know, then vote.</p>
+          ) : day ? (
             <p className="intro">
-              Each of you has one item. Say its first sentence out loud, then decide: does anyone want to change a
-              centre-back, and what do we train?
+              Each of you has one item. Lodge your own view, then say your first sentence out loud and decide: does
+              anyone want to change a centre-back, and what do we train?
             </p>
           ) : (
             <details className="intro" open={latecomer} data-testid="intro">
@@ -238,6 +317,7 @@ export function MeetingView({ state }: { state: ConnState }) {
           <h3 className="plate">Your desk</h3>
           <p className="muted small">Only you see these.</p>
           {!day &&
+            !monday &&
             myRoles.map((r) => (
               <p key={r.id} className="desk-q">
                 <b>{ROLE_SHORT[r.id]}:</b> {r.question}
@@ -282,7 +362,11 @@ export function MeetingView({ state }: { state: ConnState }) {
               </div>
             ))}
             <p className="muted small">
-              {day ? 'Hover a button for its exact terms. Changing nothing is allowed.' : 'Selling and signing are separate votes. Doing nothing is allowed.'}
+              {monday
+                ? 'Either vote ends the week. Hover a button for its exact terms.'
+                : day
+                  ? 'Hover a button for its exact terms. Changing nothing is allowed.'
+                  : 'Selling and signing are separate votes. Doing nothing is allowed.'}
             </p>
           </section>
 
@@ -294,7 +378,7 @@ export function MeetingView({ state }: { state: ConnState }) {
             </p>
           )}
 
-          <Eleven lineup={room.lineup} bench={room.bench} title={day ? `Defence for ${room.opponentName}` : 'Defence if we played now'} />
+          <Eleven lineup={room.lineup} bench={room.bench} title={monday ? 'Saturday\'s defence' : day ? `Defence for ${room.opponentName}` : 'Defence if we played now'} />
           <Minutes log={room.log} />
         </aside>
       </div>

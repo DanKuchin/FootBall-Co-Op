@@ -29,10 +29,14 @@ reports.
 | `npm test` | Simulation, club, voting, room, restart and WebSocket tests |
 | `npm run typecheck` | Type-check every package |
 | `npm run build` then `npm start` | Build the client and serve everything from one port (`PORT`, default 8787) |
-| `npm run sim:stats` | Play the spell many times for each centre-back and line height and print the football numbers |
+| `npm run sim:balance` | Developer tool: play both fixtures with every back pair, line and training focus on paired seeds, and write `docs/balance-report.md` |
 
 Saves are written to `data/saves.db` (set `DATA_DIR` to move it). A room comes
 back from its save when a member returns after a server restart.
+
+**Frozen build.** Commit `743217f` is the first complete playable week
+("week-one": meeting, Tuesday, Thursday, Saturday). Two of its saves are kept
+in `server/test/fixtures/` and every later version must keep opening them.
 
 For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
 the meeting, the spells and the club day, for example
@@ -65,9 +69,17 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    defence or playing out), and hand in the team sheet. A promise coming due
    shows its exact terms in every vote that affects it, and keeping or breaking
    it is recorded with the player's response.
+   Before anyone talks, each member lodges a private, non-binding view of
+   Saturday's centre-backs and training. Voting waits for it (up to a minute).
+   Nobody sees another member's view until the team sheet is in; the final
+   review then sets each view against what the board did.
 7. **Saturday.** Northgate sit deep and leave two quick forwards on halfway.
    Pace at the back and where the line stands when we lose the ball matter far
    more than they did on Tuesday.
+8. **Monday.** A loan offer arrives for the academy centre-back. The
+   development lead has spoken to him, and what he says depends on the week:
+   promised and played, promised and left out, or never promised. Either vote
+   ends the week, and how it leaves him is recorded for later decisions.
 
 ## Layout
 
@@ -110,14 +122,29 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
   individually; an organised back line reacts faster.
 - A selection or training vote on Thursday changes Saturday's eleven and how it
   plays. A team sheet handed in without the promised player breaks the promise.
-- Decisions, votes, promises, money, both elevens, both matches and the club
-  day in progress are saved, and survive a server restart.
+- Decisions, votes, promises, private views, money, both elevens, both matches
+  and whatever stage is in progress are saved, and survive a server restart.
+- Saves carry a format version (currently 3) and are migrated one step at a
+  time when loaded (`server/src/saves.ts`). A save that cannot be brought
+  forward is refused with a message the player can read.
+- Each match records the engine version it was played under. Its numbers are
+  kept for ever; it can only be replayed as a clip by the same engine.
+
+## Watching the match
+
+Our two centre-backs carry their names on the pitch, and each header or race
+they win or lose is captioned where it happens and listed beside the TV. This
+came out of a blind test: watching Tuesday from the pitch alone, with no
+review, was not enough to form a view on Saturday's eleven.
 
 ## What the football models
 
 Shape by line height, pressing, tackles, passes to feet, balls in behind,
 long balls and crosses with contested headers, shots, and simple restarts.
-A centre-back's pace, heading and organisation each change something you can
+A high line commits the full-backs forward and presses to win the ball back
+early: that is where its extra chances come from, and what a deep line or a
+week of rest-defence training gives up. `docs/balance-report.md` has the
+numbers. A centre-back's pace, heading and organisation each change something you can
 see and count, including how often a ball is played in behind into his channel
 and how often he loses that race. A counter-attacking opponent keeps its
 forwards on halfway. Tired legs cost pace. There are no fouls, corners or
@@ -137,8 +164,14 @@ node playtest/four-friends.cjs
 
 `playtest/two-seats.cjs` plays the week as two people at normal speed, each
 holding two departments and reading at a fixed pace before speaking or voting.
-It times how long each takes to have a recommendation and prints what Tuesday
-changed about Saturday's selection. It takes about fifteen minutes.
+It times how long each takes to have a recommendation, lodges each seat's
+private view from its own desk, and prints what the board then did. It takes
+about fifteen minutes. Its reading pace and its choices are scripted: it tests
+that the flow fits the clock, not that a person would be persuaded.
+
+Both scripts print a `RUN` line (room, scenario, save and engine versions,
+seeds, durations) and a `RESULTS` line (final scores), so notes from different
+runs cannot be mixed up.
 
 ```bash
 node playtest/two-seats.cjs
@@ -151,7 +184,7 @@ is not installed by `npm install`.
 
 - Selection beyond the two centre-back places, substitutions, and a calendar
   beyond this week.
-- Private conversations with players, and consequences of a broken promise
-  beyond the recorded response.
+- Anything after Monday: the player's standing is saved for later decisions
+  but nothing reads it yet.
 - The walkable boardroom and voice.
 - Private replay tools for the analyst beyond the two authored clip searches.

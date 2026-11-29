@@ -19,6 +19,11 @@ export interface ClubState {
   promise: 'none' | 'made' | 'kept' | 'broken';
   /** What the player said when the promise was kept or broken. */
   promiseResponse: string;
+  /** The loan offer for him after the second match, and where he stands once the week is over. */
+  loan: 'none' | 'offered' | 'accepted' | 'declined';
+  /** How the week left him: his words and a one-word standing a later decision can read. */
+  playerStanding: '' | 'committed' | 'settled' | 'unsettled' | 'away' | 'away-strained';
+  playerLastWord: string;
   /** The week's training focus, chosen on the club day. */
   training: TrainingId | null;
   /** The club day between the fixtures: how long its clock has run and when the team sheet is due. */
@@ -50,6 +55,9 @@ export function newClub(sc: RescueScenario, roll: number): ClubState {
     leadWillBeAvailable: roll < sc.lead.chance,
     promise: 'none',
     promiseResponse: '',
+    loan: 'none',
+    playerStanding: '',
+    playerLastWord: '',
     training: null,
     dayMs: 0,
     dayClosesAtMs: sc.fixtureTwo.daySec * 1000,

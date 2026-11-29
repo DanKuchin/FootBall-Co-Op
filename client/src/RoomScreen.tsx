@@ -25,6 +25,8 @@ const PHASE_TITLE = {
   matchday: 'Matchday',
   review: 'After the match',
   clubday: 'Thursday: the team sheet',
+  monday: 'Monday: an offer',
+  done: 'The week',
 } as const;
 
 export function RoomScreen({ state }: { state: ConnState }) {
@@ -69,7 +71,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
     }
   };
 
-  const meeting = room.phase === 'meeting' || room.phase === 'aftermath' || room.phase === 'clubday';
+  const meeting = room.phase === 'meeting' || room.phase === 'aftermath' || room.phase === 'clubday' || room.phase === 'monday';
   const voteBar = ballot ? (
     <VoteBar
       ballot={ballot}
@@ -111,6 +113,29 @@ export function RoomScreen({ state }: { state: ConnState }) {
       {room.phase === 'lobby' && <LobbyView state={state} />}
       {meeting && <MeetingView state={state} />}
       {(room.phase === 'matchday' || room.phase === 'review') && <MatchView state={state} voteBar={voteBar} />}
+      {room.phase === 'done' && (
+        <div className="week-done" data-testid="week">
+          <section className="paper">
+            <p className="paper-kicker">The week, as the minutes have it</p>
+            <h3>
+              {room.meta.results.join(' · ')}
+            </h3>
+            <ol className="week-lines">
+              {room.week.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+            <p className="paper-note">
+              Saved. Come back to room {room.code} with the same browser and it will be here. Run {room.code} · {room.meta.scenario} v
+              {room.meta.scenarioVersion} · save format {room.meta.saveVersion} · engine {room.meta.engine}.
+            </p>
+          </section>
+          <aside className="side">
+            <Seats members={room.members} youId={you.memberId} ballot={null} />
+            <Minutes log={room.log} />
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
@@ -213,6 +238,16 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                     </ul>
                   </section>
                 </div>
+                {review.before.length > 0 && (
+                  <section className="before" data-testid="before">
+                    <p className="eyebrow">Before you talked</p>
+                    <ul className="happened">
+                      {review.before.map((c) => (
+                        <li key={c}>{c}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {review.incidents.length > 0 && (
                   <div className="incidents">
                     <p className="eyebrow">Watch it again and argue</p>
@@ -251,7 +286,9 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                       On to Thursday: pick the team for Saturday
                     </button>
                   ) : (
-                    <span className="saved">The week is saved. Come back to this room any time.</span>
+                    <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
+                      On to Monday: an offer has come in
+                    </button>
                   )}
                   <button className="btn" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
                     Play this spell again
@@ -331,6 +368,19 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           <p className="alert" role="alert">
             {state.notice.text}
           </p>
+        )}
+
+        {room.moments.length > 0 && (
+          <section className="panel" data-testid="moments">
+            <h3 className="plate">Moments at the back</h3>
+            <ul className="moments">
+              {[...room.moments].reverse().map((m, i) => (
+                <li key={`${m.clock}-${i}`}>
+                  <time>{m.clock}</time> {m.text}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         <Eleven lineup={room.lineup} title="Our defence today" />

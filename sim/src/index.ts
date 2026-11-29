@@ -1,6 +1,7 @@
 export * from './types';
 export {
   DT,
+  ENGINE_VERSION,
   LINE_PARAMS,
   applyInstruction,
   backLineX,

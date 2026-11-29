@@ -109,7 +109,7 @@ function watch(matches: PassageDef[], slot: number, line: 'high' | 'deep', spell
     w.spells++;
     w.headersWon += stats.headers[slot]?.won ?? 0;
     w.headersLost += stats.headers[slot]?.lost ?? 0;
-    w.racesFaced += stats.races[slot]?.faced ?? 0;
+    w.racesFaced += stats.races[slot]?.passes ?? 0;
     w.racesLost += stats.races[slot]?.lost ?? 0;
     w.raceValue += stats.races[slot]?.xg ?? 0;
     w.behindTried += stats.away.throughAttempts;

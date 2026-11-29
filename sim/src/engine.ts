@@ -23,6 +23,12 @@ import type {
 // share the same shape and decision code.
 
 export const DT = 1 / TICKS_PER_SECOND;
+
+/**
+ * Bump when a change makes the same seed play out differently. A match
+ * recorded under another version can still be reported on, but not replayed.
+ */
+export const ENGINE_VERSION = 2;
 const secs = (s: number) => Math.round(s * TICKS_PER_SECOND);
 
 interface LineParams {
@@ -447,7 +453,8 @@ function updateBall(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
       }
     }
     if (best >= 0) {
-      if (b.mode === 'flight' && b.lastTouchIdx >= 0 && teamOf(best) === teamOf(b.lastTouchIdx)) {
+      // A ball in behind that has landed and is then run onto still counts as reaching the runner.
+      if ((b.mode === 'flight' || b.through) && b.lastTouchIdx >= 0 && teamOf(best) === teamOf(b.lastTouchIdx)) {
         ev.push({ type: 'received', tick: s.tick, by: best, from: b.lastTouchIdx, through: b.through });
       }
       give(s, best, ev, b.mode === 'flight' ? 'interception' : 'loose');
@@ -634,8 +641,10 @@ function tryTackles(s: MatchState, ev: SimEvent[]): void {
   for (let i = base; i < base + 11; i++) {
     const p = s.players[i]!;
     if (dist(p.x, p.y, o.x, o.y) > 1.4) continue;
-    // Challenges come quicker close to goal.
-    const rate = lx(other(team), o.x) < 30 ? 1.1 : 0.45;
+    // Challenges come quicker close to goal, and from a side pushed up to win the ball back early.
+    const where = lx(other(team), o.x);
+    const pressingHigh = p.lineHeight === 'high' && where > 55;
+    const rate = where < 30 ? 1.1 : pressingHigh ? 0.95 : 0.45;
     if (rnd(s) >= rate * DT) continue;
     if (rnd(s) < 0.65) {
       give(s, i, ev, 'tackle', 0.8);
@@ -931,7 +940,11 @@ export function shapeTarget(def: PassageDef, s: MatchState, idx: number): Target
   let x = line;
   // Without an organiser each defender drifts off the line on his own.
   if (d.line === 'def') x += (1 - lineOrganisation(def, team)) * 2.2 * Math.sin(s.tick * 0.011 + idx * 2.1);
-  if (d.line === 'mid') x = line + P.gapMid + (inPoss ? (Math.abs(d.y - W / 2) > 20 ? 10 : 4) : 0);
+  // Committing to a high line means committing bodies: with the ball, the full-backs join the midfield.
+  // That is where the extra chances come from, and it is what a side guarding the break gives up.
+  const overlap = inPoss && p.lineHeight === 'high' && !def[team].restDefence;
+  if (d.line === 'def' && overlap && Math.abs(d.y - W / 2) > 20) x = line + P.gapMid - 1;
+  if (d.line === 'mid') x = line + P.gapMid + (inPoss ? (Math.abs(d.y - W / 2) > 20 ? 10 : 4) + (overlap ? 3 : 0) : 0);
   if (d.line === 'fwd') x = line + P.gapMid + P.gapFwd + (inPoss ? 8 : 0);
   if (inPoss) {
     if (d.line === 'mid') x = Math.max(x, bx - 8);
@@ -1128,8 +1141,9 @@ function assignPressers(def: PassageDef, s: MatchState, targets: Target[]): void
   const gx = goalX - o.x;
   const gy = W / 2 - o.y;
   const gl = Math.hypot(gx, gy) || 1;
-  // Jockey in midfield; get tight in our own third.
-  const gap = carrierX < 36 ? 1.2 : 2.3;
+  // Jockey in midfield; get tight in our own third, or high up the pitch when the team is pushed up to press.
+  const pressing = first >= 0 && s.players[first]!.lineHeight === 'high' && carrierX > 55;
+  const gap = carrierX < 36 || pressing ? 1.2 : 2.3;
   if (first >= 0) targets[first] = { x: o.x + (gx / gl) * gap, y: o.y + (gy / gl) * gap, effort: 1 };
   if (second >= 0 && second !== first && carrierX < 34) {
     targets[second] = { x: o.x + (gx / gl) * 3.5, y: o.y + (gy / gl) * 3.5, effort: 1 };

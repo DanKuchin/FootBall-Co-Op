@@ -71,6 +71,8 @@ const check = (name, ok, detail = '') => {
   // --- Arrivals and departments ------------------------------------------------
   await join(ana);
   const code = new URL(ana.page.url()).searchParams.get('room');
+  const meta = (await room(ana)).meta;
+  console.log(`RUN ${code}-${started} | ${meta.scenario} v${meta.scenarioVersion} | save ${meta.saveVersion} | engine ${meta.engine} | seeds ${meta.seeds.tuesday}/${meta.seeds.saturday} | spell ${meta.spellSec}s, deadline ${meta.deadlineSec}s, club day ${meta.daySec}s`);
   await sleep(800);
   await join(ben, code);
   await join(cy, code);
@@ -206,6 +208,24 @@ const check = (name, ok, detail = '') => {
   await shot(ben, '15-ben-thursday.png');
   await shot(di, '16-di-thursday-small-screen.png', true);
 
+  // Everyone lodges their own view before the board talks.
+  check('voting is held until every seat has lodged its own view', (await room(di)).proposals.every((p) => !p.available));
+  const views = [['Hallam + Reyes', 'restDefence'], ['Hallam + Brennan', 'buildup'], ['Hallam + Brennan', 'restDefence'], ['Hallam + Reyes', '']];
+  const labelFor = { 'Hallam + Reyes': null, 'Hallam + Brennan': null };
+  for (const [i, p] of everyone.entries()) {
+    const want = views[i][0].replace('Hallam', 'Maddox'); // Hallam was sold in this run
+    const options = await p.page.getByLabel('Centre-backs').locator('option').allInnerTexts();
+    const pick = options.find((o) => o.split(' + ').sort().join() === want.split(' + ').sort().join()) || options[1];
+    await p.page.getByLabel('Centre-backs').selectOption({ label: pick });
+    await p.page.getByLabel('Training').selectOption(views[i][1]);
+    await p.page.getByRole('button', { name: 'Lodge my view' }).click();
+    await p.page.getByTestId('own-view-lodged').waitFor();
+  }
+  await sleep(400);
+  r = await room(ben);
+  check('each seat sees who has lodged a view, never what', r.preferences.lodgedIds.length === 4 && r.preferences.waitingFor.length === 0);
+  await shot(ben, '16b-ben-own-view-lodged.png');
+
   await propose(di, 'Start Reyes instead of Brennan');
   await cy.page.getByTestId('ballot').waitFor();
   await sleep(400);
@@ -245,13 +265,33 @@ const check = (name, ok, detail = '') => {
   review = (await room(ana)).review;
   check('the final review names the unchanged eleven, the training vote and the broken promise', /changed nobody/.test(review.decided[0]) && /train rest defence \(3–0, proposed by Ben\)/.test(review.decided[1]) && /promise to Reyes was broken/.test(review.decided[2]), review.decided.join(' | '));
 
+  check('the final review shows what each seat wanted before the board talked', review.before.length === 5 && /came in wanting/.test(review.before[0]), review.before[1]);
+
+  // --- Monday: the promise comes back --------------------------------------------------
+  await ben.page.getByRole('button', { name: /On to Monday/ }).click();
+  await di.page.getByTestId('meeting-clock').waitFor();
+  await sleep(600);
+  const monday = await Promise.all(everyone.map(room));
+  const dev = monday.find((m) => m.desk.some((c) => c.id === 'mon-dev'));
+  check('only the development lead hears the player, and he raises the broken promise himself', monday.filter((m) => m.desk.some((c) => c.id === 'mon-dev')).length === 1 && /wants to go: "You told me I would play on Saturday/.test(dev.desk.find((c) => c.id === 'mon-dev').headline));
+  await shot(di, '21-di-monday-conversation.png', true);
+  await propose(cy, 'Turn Fenwick Town down');
+  await vote(ana, 'yes');
+  await vote(ben, 'yes');
+  await di.page.getByTestId('week').waitFor({ timeout: 20000 });
+  await sleep(400);
+  await shot(ana, '22-ana-the-week.png');
+  const week = (await room(ana)).week.join(' ');
+  check('the week closes with what the broken promise cost', /It was broken/.test(week) && /not to open talks on a new contract/.test(week));
+
   // --- A refresh keeps everything -----------------------------------------------------
   await di.page.reload();
-  await di.page.getByTestId('review').waitFor();
+  await di.page.getByTestId('week').waitFor();
   const states = await Promise.all(everyone.map(room));
-  const same = states.every((x) => x.finance.cashK === 5400 && x.phase === 'review' && x.fixture === 2 && x.decisions.length === states[0].decisions.length && x.review.headline === states[0].review.headline);
-  check('after a refresh all four agree on the result, the money and the decisions', same, states[0].review.headline);
+  const same = states.every((x) => x.finance.cashK === 5400 && x.phase === 'done' && x.decisions.length === states[0].decisions.length && x.week.join() === states[0].week.join());
+  check('after a refresh all four agree on the week, the money and the decisions', same);
   check('no browser errors', problems.length === 0, problems.slice(0, 3).join(' | '));
+  console.log(`RESULTS ${code}-${started} | ${states[0].meta.results.join(' | ')} | ran ${at().trim()} s`);
 
   console.log(`\nScreenshots: ${OUT}`);
   await browser.close();

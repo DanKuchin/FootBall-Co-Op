@@ -7,6 +7,10 @@ import { code, setup, testWorld } from './helpers';
 const sc = testWorld().sc;
 const slot = sc.xi.indexOf(sc.captainId);
 const restart = (room: Room, now: number) => Room.fromSave(JSON.parse(JSON.stringify(room.toSave())), testWorld(), now);
+/** Everyone lodges "not sure" so that Thursday's voting can begin. */
+const lodge = (room: Room, members: Array<{ id: string }>, now: number) => {
+  for (const m of members) room.handle(m.id, { type: 'prefer', a: null, b: null, training: null }, now);
+};
 
 describe('seats and desks', () => {
   it('gives every department one holder, and a latecomer something to run', () => {
@@ -296,6 +300,7 @@ describe('the week: review, club day and the second match', () => {
   ] as const)('%s (roll %s) opens a coherent next day, before and after a restart', (branch, roll, starter, cash) => {
     const { room, members, clock } = toFirstReview(branch, { roll });
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
     const check = (r: Room) => {
       const ana = r.view(clock.now, members[0]!.id);
       const ben = r.view(clock.now, members[1]!.id);
@@ -322,6 +327,7 @@ describe('the week: review, club day and the second match', () => {
     const s = toFirstReview('keep');
     const { room, members, clock, pass } = s;
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
     const tired = room.view(clock.now, members[0]!.id).physio.find((l) => l.startsWith('Hallam'))!;
     expect(tired).toMatch(/short of his usual pace/);
 
@@ -353,7 +359,7 @@ describe('the week: review, club day and the second match', () => {
       'The board voted to start Reyes instead of Brennan (2–0, proposed by Ana).',
       'It chose to train rest defence (2–0, proposed by Ana).',
     ]);
-    expect(view.review!.next).toBe('end');
+    expect(view.review!.next).toBe('monday');
     expect(view.review!.happened.some((h) => h.startsWith('Reyes '))).toBe(true);
 
     // After a restart the save remembers both matches and what was decided.
@@ -366,6 +372,7 @@ describe('the week: review, club day and the second match', () => {
     const paceWith = (training?: 'train:recovery') => {
       const s = toFirstReview('keep');
       s.room.handle(s.members[0]!.id, { type: 'next_day' }, s.clock.now);
+      lodge(s.room, s.members, s.clock.now);
       if (training) s.pass(training);
       s.pass('day.close');
       s.clock.run(200);
@@ -383,6 +390,7 @@ describe('the week: review, club day and the second match', () => {
     const { room, members, clock, pass } = s;
     expect(room.view(clock.now, members[0]!.id).review!.decided.at(-1)).toBe('It promised Reyes a start on Saturday (2–0, proposed by Ana).');
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
     const view = room.view(clock.now, members[0]!.id);
     expect(view.promises).toEqual([
       { terms: 'The board promised Reyes a start against Northgate.', status: 'due', detail: 'Approved 2–0 on Tuesday, proposed by Ana.' },
@@ -405,6 +413,7 @@ describe('the week: review, club day and the second match', () => {
     const s = toFirstReview('firm', { promise: true });
     const { room, members, clock } = s;
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
     toSecondReview(s); // the team sheet goes in without him
     const check = (r: Room) => {
       const v = r.view(clock.now, members[0]!.id);
@@ -420,6 +429,7 @@ describe('the week: review, club day and the second match', () => {
   it('hands in the eleven as it stands when the club day runs out of time', () => {
     const { room, members, clock } = toFirstReview('keep');
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
     room.handle(members[0]!.id, { type: 'propose', actionId: 'train:buildup' }, clock.now);
     clock.run(sc.fixtureTwo.daySec * 1000 + 200);
     expect(room.phase).toBe('matchday');
@@ -427,6 +437,172 @@ describe('the week: review, club day and the second match', () => {
     expect(room.ballot).toBeNull();
     expect(room.club.training).toBeNull(); // the vote was still open when the sheet went in
     expect(room.def.home.players.map((p) => p.name).slice(0, 5)).toEqual(['Pryce', 'Adeyemi', 'Hallam', 'Brennan', 'Soto']);
+  });
+});
+
+describe('private views before Thursday\'s discussion', () => {
+  function toThursday(promise = true) {
+    const s = setup(['Ana', 'Ben'], 0);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    if (promise) pass('promise.make');
+    pass('meeting.close');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.passage.durationSec * 1000 + 200);
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    return s;
+  }
+  const kid = sc.promise.playerId;
+
+  it('keeps each view private and holds the voting until everyone has lodged one', () => {
+    const { room, members, clock } = toThursday();
+    const [ana, ben] = members as [typeof members[0], typeof members[0]];
+    let view = room.view(clock.now, ana!.id);
+    expect(view.preferences).toMatchObject({ mine: null, lodgedIds: [], waitingFor: ['Ana', 'Ben'] });
+    expect(view.preferences!.pairs.map((p) => p.label)).toEqual(['Hallam + Brennan', 'Hallam + Reyes', 'Brennan + Reyes']);
+    expect(view.proposals.every((p) => !p.available && /lodges their own view first/.test(p.reason))).toBe(true);
+    expect(code(() => room.handle(ana!.id, { type: 'propose', actionId: 'train:recovery' }, clock.now))).toBe('not_allowed');
+    expect(code(() => room.handle(ana!.id, { type: 'share', evidenceId: view.desk[0]!.id }, clock.now))).toBe('not_allowed');
+
+    room.handle(ana!.id, { type: 'prefer', a: sc.captainId, b: kid, training: 'restDefence' }, clock.now);
+    expect(code(() => room.handle(ben!.id, { type: 'prefer', a: 'pryce', b: kid, training: null }, clock.now))).toBe('bad_request');
+    expect(code(() => room.handle(ben!.id, { type: 'prefer', a: kid, b: kid, training: null }, clock.now))).toBe('bad_request');
+    // Ben can see that Ana has lodged, never what.
+    view = room.view(clock.now, ben!.id);
+    expect(view.preferences).toMatchObject({ mine: null, lodgedIds: [ana!.id], waitingFor: ['Ben'] });
+    expect(JSON.stringify(view)).not.toContain('restDefence":');
+    room.handle(ben!.id, { type: 'prefer', a: sc.captainId, b: sc.partnerId, training: 'buildup' }, clock.now);
+    expect(room.view(clock.now, ana!.id).proposals.some((p) => p.available)).toBe(true);
+    // A view survives a restart, still private.
+    const back = restart(room, clock.now);
+    expect(back.view(clock.now, ben!.id).preferences!.mine).toEqual({ pair: [sc.captainId, sc.partnerId], training: 'buildup' });
+  });
+
+  it('does not wait for ever: after a minute the board can vote without a missing view', () => {
+    const { room, members, clock } = toThursday();
+    room.handle(members[0]!.id, { type: 'prefer', a: null, b: null, training: null }, clock.now);
+    expect(room.view(clock.now, members[0]!.id).proposals.some((p) => p.available)).toBe(false);
+    clock.run(61_000);
+    expect(room.view(clock.now, members[0]!.id).proposals.some((p) => p.available)).toBe(true);
+  });
+
+  it('shows afterwards who came in wanting what, and whether the discussion moved them', () => {
+    const { room, members, clock, pass } = toThursday();
+    const [ana, ben] = members as [typeof members[0], typeof members[0]];
+    room.handle(ana!.id, { type: 'prefer', a: sc.captainId, b: kid, training: 'restDefence' }, clock.now);
+    room.handle(ben!.id, { type: 'prefer', a: sc.captainId, b: sc.partnerId, training: 'buildup' }, clock.now);
+    pass(`select:${kid}:${sc.partnerId}`); // Ben votes yes: he has been persuaded
+    pass('train:restDefence');
+    // Once voting has started the first view is fixed.
+    expect(code(() => room.handle(ben!.id, { type: 'prefer', a: sc.captainId, b: kid, training: 'restDefence' }, clock.now))).toBe('not_allowed');
+    pass('day.close');
+    clock.run(200);
+    room.handle(ana!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.fixtureTwo.passage.durationSec * 1000 + 200);
+    const review = room.view(clock.now, ben!.id).review!;
+    expect(review.before).toEqual([
+      'Ana came in wanting Hallam + Reyes, rest defence. That is what the board did.',
+      'Ben came in wanting Hallam + Brennan, playing out. The board did something else, and they voted for it: the discussion moved them.',
+      'The board played Hallam + Reyes with rest defence.',
+    ]);
+  });
+});
+
+describe('Monday: the promise comes back', () => {
+  const kid = sc.promise.playerId;
+  /** The whole week up to Monday, with the promise made or not, and kept or not. */
+  function toMonday(promise: 'kept' | 'broken' | 'none') {
+    const s = setup(['Ana', 'Ben'], 0);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'claim_role', role: 'development' }, clock.now);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    if (promise !== 'none') pass('promise.make');
+    pass('meeting.close');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.passage.durationSec * 1000 + 200);
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
+    if (promise === 'kept') pass(`select:${kid}:${sc.partnerId}`);
+    pass('day.close');
+    clock.run(200);
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.fixtureTwo.passage.durationSec * 1000 + 200);
+    expect(room.view(clock.now, members[0]!.id).review!.next).toBe('monday');
+    room.handle(members[1]!.id, { type: 'next_day' }, clock.now);
+    expect(room.phase).toBe('monday');
+    return s;
+  }
+  const talk = (s: ReturnType<typeof setup>) => s.room.view(s.clock.now, s.members[0]!.id).desk.find((c) => c.id === 'mon-dev')!;
+
+  it('he raises the broken promise himself, and the report says why his position changed', () => {
+    const s = toMonday('broken');
+    const card = talk(s);
+    expect(card.headline).toMatch(/Reyes wants to go: "You told me I would play on Saturday/);
+    expect(card.lines[0]).toBe('His position changed because of the promise. The board promised him this match by 2–0, proposed by Ana. He was then left out against Northgate.');
+    // Only the development lead hears it; the other seat sees the offer but not the conversation.
+    const ben = s.room.view(s.clock.now, s.members[1]!.id);
+    expect(ben.desk.map((c) => c.id)).not.toContain('mon-dev');
+    expect(ben.deals).toEqual([expect.objectContaining({ id: 'loan', status: 'open' })]);
+    expect(ben.proposals.map((p) => p.label)).toEqual(['Loan Reyes to Fenwick Town', 'Turn Fenwick Town down']);
+
+    s.pass('week.close'); // keep him against his wishes
+    expect(s.room.phase).toBe('done');
+    expect(s.room.club).toMatchObject({ loan: 'declined', playerStanding: 'unsettled' });
+    expect(s.room.club.playerLastWord).toMatch(/not to open talks on a new contract/);
+    expect(s.room.club.roster).toContain(kid);
+  });
+
+  it('a kept promise makes him want to stay, and sending him away puzzles him', () => {
+    const s = toMonday('kept');
+    expect(talk(s).headline).toMatch(/Reyes wants to stay: "You said I would play and I played/);
+    expect(talk(s).lines[0]).toMatch(/comes from the promise being kept\. The board promised him this match by 2–0, proposed by Ana\. He started against Northgate/);
+    const before = s.room.club.cashK;
+    s.pass('loan.accept');
+    expect(s.room.club).toMatchObject({ loan: 'accepted', playerStanding: 'away', cashK: before + sc.loan.feeK });
+    expect(s.room.club.playerLastWord).toMatch(/wanted to know what he had done wrong/);
+    expect(s.room.club.roster).not.toContain(kid);
+    expect(s.room.club.ledger.at(-1)).toEqual({ label: 'Reyes loaned to Fenwick Town', amountK: sc.loan.feeK });
+  });
+
+  it('with no promise there is nothing to hold the board to', () => {
+    const s = toMonday('none');
+    expect(talk(s).headline).toMatch(/Reyes has no strong view/);
+    expect(talk(s).lines[0]).toBe('The board made him no promise this week, so there is nothing for him to hold it to.');
+    s.pass('week.close');
+    expect(s.room.club).toMatchObject({ loan: 'declined', playerStanding: 'settled' });
+  });
+
+  it('gives proportionate endings: six different outcomes from three histories and two choices', () => {
+    const endings = new Set<string>();
+    for (const promise of ['kept', 'broken', 'none'] as const) {
+      for (const action of ['loan.accept', 'week.close'] as const) {
+        const s = toMonday(promise);
+        s.pass(action);
+        endings.add(`${s.room.club.playerStanding}|${s.room.club.playerLastWord}`);
+      }
+    }
+    expect(endings.size).toBe(6);
+  });
+
+  it('closes the week with a summary that survives a restart', () => {
+    const s = toMonday('broken');
+    s.pass('loan.accept');
+    const check = (r: Room) => {
+      const v = r.view(s.clock.now, s.members[0]!.id);
+      expect(v.phase).toBe('done');
+      expect(v.week[0]).toBe('In the meeting the board voted to: Promise Reyes a start (2–0, proposed by Ana).');
+      expect(v.week.join(' ')).toMatch(/promised Reyes a start against Northgate\. It was broken\./);
+      expect(v.week.join(' ')).toMatch(/On Monday it voted to: Loan Reyes to Fenwick Town \(2–0, proposed by Ana\)/);
+      expect(v.week.join(' ')).toMatch(/shook hands and did not look back/);
+      expect(v.meta.results).toHaveLength(2);
+      expect(v.proposals).toEqual([]);
+    };
+    check(s.room);
+    check(restart(s.room, s.clock.now));
   });
 });
 

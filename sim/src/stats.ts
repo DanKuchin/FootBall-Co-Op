@@ -24,6 +24,35 @@ export interface TeamStats {
   goals: number;
   headersWon: number;
   headersLost: number;
+  /** Chance that none of this side's shots went in: the product of each shot's chance of missing. */
+  noGoal: number;
+  /** Where the shots came from. */
+  sources: Record<ShotSource, { shots: number; xg: number }>;
+}
+
+/** behind: within ten seconds of a ball in behind reaching the runner. cross: a header from a cross. long: from 22 m or more. */
+export type ShotSource = 'behind' | 'cross' | 'long' | 'other';
+
+/**
+ * What became of the balls played in behind into one defender's channel.
+ * These are different events and are counted separately:
+ *   passes  every ball played into his channel
+ *   lost    the runner got there (a race he lost)
+ *   won     he got there himself (a race he won)
+ *   keeper  the goalkeeper came and collected
+ *   cutOut  another defender dealt with it
+ *   dead    it ran out of play or to nobody
+ *   chances shots that followed a lost race, and `xg` what they were worth
+ */
+export interface ChannelRecord {
+  passes: number;
+  lost: number;
+  won: number;
+  keeper: number;
+  cutOut: number;
+  dead: number;
+  chances: number;
+  xg: number;
 }
 
 export interface PassageStats {
@@ -31,16 +60,15 @@ export interface PassageStats {
   away: TeamStats;
   /** Headers by player index (0..21). */
   headers: Record<number, { won: number; lost: number }>;
-  /**
-   * Recovery races by defender index: balls played in behind into his channel.
-   * `faced` is how often he was exposed; `lost` is how often the runner got
-   * there; `xg` is what the chances that followed were worth. Exposure and
-   * cost are counted separately on purpose.
-   */
-  races: Record<number, { faced: number; lost: number; xg: number }>;
-  /** The last race lost, while a chance from it could still follow. */
+  /** Balls in behind by the defender whose channel they were played into (index 0..21). */
+  races: Record<number, ChannelRecord>;
+  /** The ball in behind still being settled (tick < 0), or lost and still able to produce a chance. */
   pending: { defender: number; tick: number; team: TeamId } | null;
+  /** When each side last got a runner onto a ball in behind. */
+  lastBehind: { home: number; away: number };
 }
+
+export const emptyChannel = (): ChannelRecord => ({ passes: 0, lost: 0, won: 0, keeper: 0, cutOut: 0, dead: 0, chances: 0, xg: 0 });
 
 /** Seconds after a lost race in which a shot still counts as coming from it. */
 const RACE_WINDOW_TICKS = 10 * 20;
@@ -59,9 +87,11 @@ const emptyTeam = (): TeamStats => ({
   goals: 0,
   headersWon: 0,
   headersLost: 0,
+  noGoal: 1,
+  sources: { behind: { shots: 0, xg: 0 }, cross: { shots: 0, xg: 0 }, long: { shots: 0, xg: 0 }, other: { shots: 0, xg: 0 } },
 });
 
-export const emptyStats = (): PassageStats => ({ home: emptyTeam(), away: emptyTeam(), headers: {}, races: {}, pending: null });
+export const emptyStats = (): PassageStats => ({ home: emptyTeam(), away: emptyTeam(), headers: {}, races: {}, pending: null, lastBehind: { home: -9999, away: -9999 } });
 
 const side = (idx: number): TeamId => (idx < 11 ? 'home' : 'away');
 
@@ -72,36 +102,59 @@ export function addEvent(stats: PassageStats, e: SimEvent): void {
       t.passes++;
       if (e.cross) t.crosses++;
       else if (e.lofted) t.longBalls++;
+      // Another pass before the last ball in behind was settled: it ran dead or to nobody.
+      if (stats.pending && stats.pending.tick < 0) {
+        stats.races[stats.pending.defender]!.dead++;
+        stats.pending = null;
+      }
       if (e.through) {
         t.throughAttempts++;
-        if (e.marker >= 0) (stats.races[e.marker] ??= { faced: 0, lost: 0, xg: 0 }).faced++;
-        stats.pending = e.marker >= 0 ? { defender: e.marker, tick: -1, team: side(e.from) } : null;
+        if (e.marker >= 0) {
+          (stats.races[e.marker] ??= emptyChannel()).passes++;
+          stats.pending = { defender: e.marker, tick: -1, team: side(e.from) };
+        }
       }
       break;
     }
     case 'received':
       if (e.through) {
         stats[side(e.by)].throughCompleted++;
+        stats.lastBehind[side(e.by)] = e.tick;
         if (stats.pending && stats.pending.tick < 0) {
           stats.races[stats.pending.defender]!.lost++;
           stats.pending.tick = e.tick;
         }
       }
       break;
-    case 'turnover':
+    case 'turnover': {
+      const p = stats.pending;
+      if (p && p.tick < 0) {
+        const r = stats.races[p.defender]!;
+        if (e.by === p.defender) r.won++;
+        else if (e.by === 0 || e.by === 11) r.keeper++;
+        else r.cutOut++;
+      }
       stats.pending = null;
       break;
+    }
     case 'entry':
       if (e.zone === 'third') stats[e.team].thirdEntries++;
       else stats[e.team].boxEntries++;
       break;
     case 'shot': {
-      const t = stats[side(e.by)];
+      const team = side(e.by);
+      const t = stats[team];
       t.shots++;
       t.xg += e.xg;
+      t.noGoal *= 1 - e.xg;
       if (e.dist >= 22) t.longShots++;
+      const fromBehind = e.tick - stats.lastBehind[team] <= RACE_WINDOW_TICKS;
+      const source: ShotSource = e.header ? 'cross' : fromBehind ? 'behind' : e.dist >= 22 ? 'long' : 'other';
+      t.sources[source].shots++;
+      t.sources[source].xg += e.xg;
       const p = stats.pending;
-      if (p && p.tick >= 0 && p.team === side(e.by) && e.tick - p.tick <= RACE_WINDOW_TICKS) {
+      if (p && p.tick >= 0 && p.team === team && e.tick - p.tick <= RACE_WINDOW_TICKS) {
+        stats.races[p.defender]!.chances++;
         stats.races[p.defender]!.xg += e.xg;
         stats.pending = null;
       }

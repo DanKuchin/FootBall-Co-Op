@@ -1,0 +1,85 @@
+{
+ "lineup": [
+  "Pryce",
+  "Adeyemi",
+  "Hallam",
+  "Reyes",
+  "Soto"
+ ],
+ "promise": {
+  "terms": "The board promised Reyes a start against Northgate.",
+  "status": "kept",
+  "detail": "Reyes was told he starts. He thanked the board and asked who he is marking."
+ },
+ "decisions": [
+  {
+   "label": "Sell Hallam to Harbour City",
+   "passed": false,
+   "yes": 1,
+   "no": 1,
+   "proposer": "Ana"
+  },
+  {
+   "label": "Promise Reyes a start",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  },
+  {
+   "label": "Call the deadline now",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  },
+  {
+   "label": "End the meeting and go to the match",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  },
+  {
+   "label": "Drop defensive line",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  },
+  {
+   "label": "Start Reyes instead of Brennan",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  },
+  {
+   "label": "Train rest defence",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  },
+  {
+   "label": "Hand in the team sheet",
+   "passed": true,
+   "yes": 2,
+   "no": 0,
+   "proposer": "Ana"
+  }
+ ],
+ "headline": "Millfield 0–0 Northgate",
+ "decided": [
+  "The board voted to start Reyes instead of Brennan (2–0, proposed by Ana).",
+  "It chose to train rest defence (2–0, proposed by Ana).",
+  "The promise to Reyes was kept. Reyes was told he starts. He thanked the board and asked who he is marking."
+ ],
+ "happened": [
+  "Hallam did not contest a header; no ball went in behind into his channel.",
+  "Reyes contested 1 header and won 1; no ball went in behind into his channel.",
+  "Northgate got into our final third 13 times and had 4 shots. We had 0."
+ ],
+ "cashK": 4000,
+ "tuesday": "Tuesday: Millfield 1–1 Castleton Athletic"
+}

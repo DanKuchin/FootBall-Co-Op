@@ -1,0 +1,1093 @@
+{
+ "saveVersion": 2,
+ "code": "TEST",
+ "scenarioId": "captain-decision",
+ "scenarioVersion": 2,
+ "phase": "review",
+ "members": [
+  {
+   "id": "41aAO8B4",
+   "token": "IDDWaCJ2EtolJlc_yesONZe6wrNgDomm",
+   "name": "Ana",
+   "seat": 0,
+   "roles": [
+    "recruitment",
+    "development"
+   ]
+  },
+  {
+   "id": "iMZ9SpiN",
+   "token": "_MdwuLjHb2bskDRoSxqszrbYh7r4rxcp",
+   "name": "Ben",
+   "seat": 1,
+   "roles": [
+    "tactics",
+    "analysis"
+   ]
+  }
+ ],
+ "club": {
+  "cashK": 4000,
+  "roster": [
+   "pryce",
+   "adeyemi",
+   "hallam",
+   "brennan",
+   "soto",
+   "finch",
+   "marlow",
+   "okoro",
+   "vance",
+   "dacre",
+   "lindqvist",
+   "reyes"
+  ],
+  "bid": "expired",
+  "firm": "expired",
+  "lead": "expired",
+  "leadWillBeAvailable": true,
+  "promise": "kept",
+  "promiseResponse": "Reyes was told he starts. He thanked the board and asked who he is marking.",
+  "training": "restDefence",
+  "dayMs": 50,
+  "dayClosesAtMs": 0,
+  "meetingMs": 15200,
+  "deadlineAtMs": 0,
+  "leadNewsAtMs": 15000,
+  "closesAtMs": 15200,
+  "deadlinePassed": true,
+  "closed": true,
+  "ledger": [
+   {
+    "label": "Transfer funds at the start of the window",
+    "amountK": 4000
+   }
+  ]
+ },
+ "xi": [
+  "pryce",
+  "adeyemi",
+  "hallam",
+  "reyes",
+  "soto",
+  "finch",
+  "marlow",
+  "okoro",
+  "vance",
+  "dacre",
+  "lindqvist"
+ ],
+ "captainId": "hallam",
+ "xiNotes": {
+  "reyes": "Picked ahead of Brennan by a 2–0 vote, proposed by Ana."
+ },
+ "fixture": 2,
+ "records": [
+  {
+   "fixture": 1,
+   "xi": [
+    "pryce",
+    "adeyemi",
+    "hallam",
+    "brennan",
+    "soto",
+    "finch",
+    "marlow",
+    "okoro",
+    "vance",
+    "dacre",
+    "lindqvist"
+   ],
+   "captainId": "hallam",
+   "freshness": {},
+   "training": null,
+   "instructions": [
+    {
+     "tick": 60,
+     "instruction": {
+      "id": "TEST-2-5",
+      "type": "lineHeight",
+      "team": "home",
+      "value": "deep"
+     }
+    }
+   ],
+   "incidents": [
+    {
+     "tick": 64,
+     "clock": "60:03",
+     "text": "Brennan lost a header to Brandt.",
+     "rank": 3
+    },
+    {
+     "tick": 234,
+     "clock": "60:11",
+     "text": "Hallam won a header against Brandt.",
+     "rank": 2
+    },
+    {
+     "tick": 1764,
+     "clock": "61:28",
+     "text": "Hallam lost a header to Brandt.",
+     "rank": 3
+    },
+    {
+     "tick": 3146,
+     "clock": "62:37",
+     "text": "Brennan won a header against Brandt.",
+     "rank": 2
+    },
+    {
+     "tick": 4653,
+     "clock": "63:52",
+     "text": "Brennan lost a header to Brandt.",
+     "rank": 3
+    }
+   ],
+   "stats": {
+    "home": {
+     "passes": 54,
+     "crosses": 3,
+     "longBalls": 4,
+     "throughAttempts": 0,
+     "throughCompleted": 0,
+     "thirdEntries": 10,
+     "boxEntries": 1,
+     "shots": 2,
+     "longShots": 0,
+     "xg": 0.1770250295443322,
+     "goals": 0,
+     "headersWon": 7,
+     "headersLost": 7
+    },
+    "away": {
+     "passes": 50,
+     "crosses": 4,
+     "longBalls": 6,
+     "throughAttempts": 0,
+     "throughCompleted": 0,
+     "thirdEntries": 10,
+     "boxEntries": 2,
+     "shots": 3,
+     "longShots": 1,
+     "xg": 0.19254976277474084,
+     "goals": 0,
+     "headersWon": 7,
+     "headersLost": 7
+    },
+    "headers": {
+     "1": {
+      "won": 2,
+      "lost": 0
+     },
+     "2": {
+      "won": 1,
+      "lost": 1
+     },
+     "3": {
+      "won": 1,
+      "lost": 2
+     },
+     "7": {
+      "won": 0,
+      "lost": 1
+     },
+     "9": {
+      "won": 3,
+      "lost": 2
+     },
+     "10": {
+      "won": 0,
+      "lost": 1
+     },
+     "13": {
+      "won": 0,
+      "lost": 1
+     },
+     "14": {
+      "won": 1,
+      "lost": 2
+     },
+     "17": {
+      "won": 2,
+      "lost": 0
+     },
+     "20": {
+      "won": 4,
+      "lost": 2
+     },
+     "21": {
+      "won": 0,
+      "lost": 2
+     }
+    },
+    "races": {},
+    "pending": null
+   },
+   "score": {
+    "home": 1,
+    "away": 1
+   },
+   "distances": [
+    395,
+    1021,
+    887,
+    985,
+    1010,
+    1243,
+    1187,
+    1178,
+    1211,
+    1214,
+    1155
+   ],
+   "finished": true
+  },
+  {
+   "fixture": 2,
+   "xi": [
+    "pryce",
+    "adeyemi",
+    "hallam",
+    "reyes",
+    "soto",
+    "finch",
+    "marlow",
+    "okoro",
+    "vance",
+    "dacre",
+    "lindqvist"
+   ],
+   "captainId": "hallam",
+   "freshness": {
+    "hallam": 0.949,
+    "marlow": 0.961,
+    "dacre": 0.947
+   },
+   "training": "restDefence",
+   "instructions": [],
+   "incidents": [
+    {
+     "tick": 1241,
+     "clock": "31:02",
+     "text": "Reyes won a header against Kovac.",
+     "rank": 2
+    }
+   ],
+   "stats": {
+    "home": {
+     "passes": 51,
+     "crosses": 0,
+     "longBalls": 8,
+     "throughAttempts": 0,
+     "throughCompleted": 0,
+     "thirdEntries": 11,
+     "boxEntries": 4,
+     "shots": 0,
+     "longShots": 0,
+     "xg": 0,
+     "goals": 0,
+     "headersWon": 7,
+     "headersLost": 4
+    },
+    "away": {
+     "passes": 58,
+     "crosses": 1,
+     "longBalls": 11,
+     "throughAttempts": 0,
+     "throughCompleted": 0,
+     "thirdEntries": 13,
+     "boxEntries": 6,
+     "shots": 4,
+     "longShots": 0,
+     "xg": 0.541710543633118,
+     "goals": 0,
+     "headersWon": 4,
+     "headersLost": 7
+    },
+    "headers": {
+     "3": {
+      "won": 1,
+      "lost": 0
+     },
+     "4": {
+      "won": 1,
+      "lost": 0
+     },
+     "7": {
+      "won": 2,
+      "lost": 0
+     },
+     "8": {
+      "won": 1,
+      "lost": 1
+     },
+     "9": {
+      "won": 0,
+      "lost": 3
+     },
+     "10": {
+      "won": 2,
+      "lost": 0
+     },
+     "13": {
+      "won": 0,
+      "lost": 1
+     },
+     "16": {
+      "won": 0,
+      "lost": 1
+     },
+     "17": {
+      "won": 0,
+      "lost": 1
+     },
+     "18": {
+      "won": 3,
+      "lost": 0
+     },
+     "20": {
+      "won": 1,
+      "lost": 4
+     }
+    },
+    "races": {},
+    "pending": null
+   },
+   "score": {
+    "home": 0,
+    "away": 0
+   },
+   "distances": [
+    444,
+    1096,
+    946,
+    1109,
+    1131,
+    1253,
+    1187,
+    1201,
+    1281,
+    1224,
+    1213
+   ],
+   "finished": true
+  }
+ ],
+ "freshness": {
+  "hallam": 0.949,
+  "marlow": 0.961,
+  "dacre": 0.947
+ },
+ "dayEvidence": [
+  {
+   "id": "day-rec",
+   "role": "recruitment",
+   "title": "Where the money stands",
+   "headline": "Nothing is on the table for Saturday: we hold £4m and have £25k a week of wage room.",
+   "lines": [
+    "The window is open, but no deal can be done in time for this match. The eleven comes from who is here."
+   ],
+   "basis": "The accounts as they stand today."
+  },
+  {
+   "id": "day-tac",
+   "role": "tactics",
+   "title": "Northgate: a different problem",
+   "headline": "Northgate will give us the ball and leave Kovac and Ilori on halfway: the danger is the moment we lose it.",
+   "lines": [
+    "Watched against a side holding a high line, they played 8 balls in behind in 2 spells and the runner got there 1 time.",
+    "That is about 4.0 a spell. Castleton Athletic managed about 2.5.",
+    "They defend deep and head crosses away. We will have time on the ball at the back and space behind us if it is given away.",
+    "Rest defence in training keeps the back four deeper while we attack. A deep line all match does the same and costs us more going forward."
+   ],
+   "basis": "Thin: 2 watched 4-minute spells of Northgate against another side. One good or bad afternoon moves every number here."
+  },
+  {
+   "id": "day-dev",
+   "role": "development",
+   "title": "Reyes after Tuesday",
+   "headline": "Reyes did not play on Tuesday and is fresh. He is still the quickest defender we have.",
+   "lines": [
+    "The board's promise is due: The board promised Reyes a start against Northgate. Approved 2–0 on Tuesday, proposed by Ana.",
+    "Northgate's forwards are quicker than Tuesday's. Pace matters more on Saturday than heading does."
+   ],
+   "basis": "Nothing new since the meeting."
+  },
+  {
+   "id": "day-ana",
+   "role": "analysis",
+   "title": "One moment from Tuesday",
+   "headline": "Watch 60:03 again before you pick the back four: Brennan lost a header to Brandt.",
+   "lines": [
+    "Hallam on Tuesday: contested 2 headers and won 1; no ball went in behind into his channel.",
+    "Castleton Athletic played 0 balls in behind us and the runner got there 0 times. It finished MIL 1–1 CAS.",
+    "Hallam is still here. Whether he should face Kovac is the question."
+   ],
+   "basis": "One spell on Tuesday. Decide for yourselves what it shows.",
+   "clipId": "incident:1:0"
+  }
+ ],
+ "match": {
+  "version": 1,
+  "tick": 4800,
+  "phase": "finished",
+  "durationTicks": 4800,
+  "rng": -1553114822,
+  "score": {
+   "home": 0,
+   "away": 0
+  },
+  "possession": "home",
+  "players": [
+   {
+    "x": 5.5565011779916915,
+    "y": 39.08318772515299,
+    "vx": -0.2397019672374805,
+    "vy": -0.3529176218611702,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4017,
+    "dist": 443.72870254900573
+   },
+   {
+    "x": 14.61146828790542,
+    "y": 11.583358971091258,
+    "vx": 6.5362769700486085,
+    "vy": -2.434688557251663,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 0,
+    "dist": 1096.4567027529292
+   },
+   {
+    "x": 15.366375095517615,
+    "y": 27.986069078830027,
+    "vx": 5.341236297165443,
+    "vy": -0.6827802778657271,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 3403,
+    "dist": 945.931282361091
+   },
+   {
+    "x": 14.552263073976274,
+    "y": 37.79367143982948,
+    "vx": 6.346434039424853,
+    "vy": 3.7015110405386533,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4747,
+    "dist": 1108.7794885085063
+   },
+   {
+    "x": 14.923852106081378,
+    "y": 57.14360643379991,
+    "vx": 6.6564487360225355,
+    "vy": 2.376618232847668,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 147,
+    "dist": 1130.7978353818928
+   },
+   {
+    "x": 25.959078323482927,
+    "y": 11.663315189276554,
+    "vx": 7.019792672055747,
+    "vy": -1.4150730869295909,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4421,
+    "dist": 1253.378098462189
+   },
+   {
+    "x": 24.295975145370257,
+    "y": 27.525360141740013,
+    "vx": 6.319547332785868,
+    "vy": -0.5402742532075931,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 729,
+    "dist": 1187.2018322883123
+   },
+   {
+    "x": 26.25270109203643,
+    "y": 41.382816882032124,
+    "vx": 6.747294956649593,
+    "vy": 0.7513532910495431,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 2762,
+    "dist": 1201.237371530032
+   },
+   {
+    "x": 27.969008540564356,
+    "y": 58.278852303837034,
+    "vx": 7.046337341701887,
+    "vy": 1.7232661045055133,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 3551,
+    "dist": 1281.3747020727797
+   },
+   {
+    "x": 37.59282398937002,
+    "y": 29.753972308137165,
+    "vx": 6.6694565497746465,
+    "vy": -0.5956218017064735,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4512,
+    "dist": 1223.8041349715593
+   },
+   {
+    "x": 39.1506676243355,
+    "y": 39.35772646366638,
+    "vx": 6.945866528342361,
+    "vy": 0.6368384178527866,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4453,
+    "dist": 1213.359154879265
+   },
+   {
+    "x": 96.58027203242317,
+    "y": 34.65922469936491,
+    "vx": 5.118467086909774,
+    "vy": -0.12527841083515798,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 0,
+    "dist": 439.21356202767987
+   },
+   {
+    "x": 60.864157429586285,
+    "y": 59.33271332796344,
+    "vx": 6.5430853670894935,
+    "vy": -1.8106780163738034,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 469,
+    "dist": 1056.6401272190192
+   },
+   {
+    "x": 62.548378509661305,
+    "y": 43.38796539117825,
+    "vx": 6.307923323364804,
+    "vy": -0.4506432586318442,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 2927,
+    "dist": 996.3992348058875
+   },
+   {
+    "x": 62.65352748900795,
+    "y": 26.636832709974517,
+    "vx": 6.262509165533092,
+    "vy": 1.399595638609245,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4563,
+    "dist": 1033.4694608558505
+   },
+   {
+    "x": 60.94302461357353,
+    "y": 11.923364420099032,
+    "vx": 6.171093046091627,
+    "vy": 2.829864239937949,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 3838,
+    "dist": 1064.2789194396823
+   },
+   {
+    "x": 19.581247449670084,
+    "y": 60.87365158999544,
+    "vx": 7.034209242086626,
+    "vy": -0.6903074232130807,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4150,
+    "dist": 1319.1634921235454
+   },
+   {
+    "x": 21.631726084532477,
+    "y": 42.128598165230535,
+    "vx": 6.509693052627031,
+    "vy": 0.06321677450943981,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4298,
+    "dist": 1258.5430162809782
+   },
+   {
+    "x": 25.625140799147886,
+    "y": 26.28537848207885,
+    "vx": 6.57430685316017,
+    "vy": 0.6148970649557768,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 3329,
+    "dist": 1265.2623505976287
+   },
+   {
+    "x": 19.44438650513304,
+    "y": 7.48617837560369,
+    "vx": 7.0761741739410216,
+    "vy": 1.0989449758973935,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 2707,
+    "dist": 1329.7874615454111
+   },
+   {
+    "x": 7.938488947537401,
+    "y": 41.80026787224835,
+    "vx": 7.625444259877131,
+    "vy": -0.09206432266025817,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4639,
+    "dist": 1203.3198887310991
+   },
+   {
+    "x": 10.896482124102226,
+    "y": 27.230515131842072,
+    "vx": 7.4091742736700015,
+    "vy": 0.676562327052454,
+    "lineHeight": "deep",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 4758,
+    "dist": 1235.091080535935
+   }
+  ],
+  "ball": {
+   "x": 5.5,
+   "y": 39,
+   "vx": 0,
+   "vy": 0,
+   "mode": "dead",
+   "ownerIdx": -1,
+   "lastTouchIdx": 21,
+   "targetIdx": -1,
+   "destX": -1.5,
+   "destY": 38.73088241568767,
+   "startTick": 4756,
+   "arriveTick": 4767,
+   "lofted": false,
+   "through": false,
+   "cross": false,
+   "markerIdx": -1,
+   "aerialDone": false,
+   "shot": null,
+   "noTouchIdx": 21,
+   "noTouchUntilTick": 4780
+  },
+  "teamLine": {
+   "home": "high",
+   "away": "deep"
+  },
+  "pressers": [
+   -1,
+   -1
+  ],
+  "decisionAtTick": 4756,
+  "restart": {
+   "kind": "goalKick",
+   "team": "home",
+   "takerIdx": 0,
+   "readyTick": 4827
+  },
+  "zoneLevel": 0,
+  "reactFromTick": 0,
+  "appliedInstructionIds": []
+ },
+ "run": 3,
+ "instruction": {
+  "lineHeight": "high",
+  "decidedBy": null
+ },
+ "shared": [],
+ "decisions": [
+  {
+   "stage": "meeting",
+   "actionId": "bid.accept",
+   "label": "Sell Hallam to Harbour City",
+   "passed": false,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "no"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "meeting",
+   "actionId": "promise.make",
+   "label": "Promise Reyes a start",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "meeting",
+   "actionId": "meeting.close",
+   "label": "Call the deadline now",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "meeting",
+   "actionId": "meeting.close",
+   "label": "End the meeting and go to the match",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:15"
+  },
+  {
+   "stage": "match1",
+   "actionId": "line.drop",
+   "label": "Drop defensive line",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "60:03"
+  },
+  {
+   "stage": "day",
+   "actionId": "select:reyes:brennan",
+   "label": "Start Reyes instead of Brennan",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "day",
+   "actionId": "train:restDefence",
+   "label": "Train rest defence",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "day",
+   "actionId": "day.close",
+   "label": "Hand in the team sheet",
+   "passed": true,
+   "voided": false,
+   "proposer": "Ana",
+   "votes": [
+    {
+     "name": "Ana",
+     "choice": "yes"
+    },
+    {
+     "name": "Ben",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  }
+ ],
+ "lastBallot": {
+  "id": "TEST-2-8",
+  "actionId": "day.close",
+  "label": "Hand in the team sheet",
+  "terms": "The eleven as it stands plays Northgate. The board promised Reyes a start against Northgate. Approved 2–0 on Tuesday, proposed by Ana. He is in this eleven: the promise is kept.",
+  "proposerId": "41aAO8B4",
+  "eligible": [
+   "41aAO8B4",
+   "iMZ9SpiN"
+  ],
+  "threshold": 2,
+  "votes": {
+   "41aAO8B4": "yes",
+   "iMZ9SpiN": "yes"
+  },
+  "status": "passed",
+  "openedAtMs": 1258400,
+  "expiresAtMs": 1303400,
+  "openedClockSec": 3840,
+  "reason": "threshold"
+ },
+ "ballotWasOpen": false,
+ "log": [
+  {
+   "seq": 1,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Ana joined the board."
+  },
+  {
+   "seq": 2,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Ben joined the board."
+  },
+  {
+   "seq": 3,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Ana opened the meeting. Harbour City want an answer in 5 minutes."
+  },
+  {
+   "seq": 4,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Ana proposed: Sell Hallam to Harbour City."
+  },
+  {
+   "seq": 5,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Not approved 1–1: Sell Hallam to Harbour City. Nothing changes."
+  },
+  {
+   "seq": 6,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Ana proposed: Promise Reyes a start."
+  },
+  {
+   "seq": 7,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "Approved 2–0: Promise Reyes a start."
+  },
+  {
+   "seq": 8,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Ana proposed: Call the deadline now."
+  },
+  {
+   "seq": 9,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "Approved 2–0: Call the deadline now."
+  },
+  {
+   "seq": 10,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "The deadline has passed. Harbour City withdrew their offer; Hallam stays."
+  },
+  {
+   "seq": 11,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Maddox signed for another club."
+  },
+  {
+   "seq": 12,
+   "stamp": "00:15",
+   "kind": "room",
+   "text": "Sankt Aurel will sell Varga for £4.6m. The board has until the end of the meeting."
+  },
+  {
+   "seq": 13,
+   "stamp": "00:15",
+   "kind": "vote",
+   "text": "Ana proposed: End the meeting and go to the match."
+  },
+  {
+   "seq": 14,
+   "stamp": "00:15",
+   "kind": "tactic",
+   "text": "Approved 2–0: End the meeting and go to the match."
+  },
+  {
+   "seq": 15,
+   "stamp": "60:00",
+   "kind": "match",
+   "text": "The eleven is unchanged."
+  },
+  {
+   "seq": 16,
+   "stamp": "60:00",
+   "kind": "match",
+   "text": "Ana started the match."
+  },
+  {
+   "seq": 17,
+   "stamp": "60:03",
+   "kind": "vote",
+   "text": "Ana proposed: Drop defensive line."
+  },
+  {
+   "seq": 18,
+   "stamp": "60:03",
+   "kind": "tactic",
+   "text": "Approved 2–0: Drop defensive line. Instruction sent to the players."
+  },
+  {
+   "seq": 19,
+   "stamp": "64:00",
+   "kind": "match",
+   "text": "The passage has ended MIL 1–1 CAS."
+  },
+  {
+   "seq": 20,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Ana moved the board on to Thursday. The team sheet for Northgate is due in 4 minutes."
+  },
+  {
+   "seq": 21,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Ana proposed: Start Reyes instead of Brennan."
+  },
+  {
+   "seq": 22,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "Approved 2–0: Start Reyes instead of Brennan."
+  },
+  {
+   "seq": 23,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Ana proposed: Train rest defence."
+  },
+  {
+   "seq": 24,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "Approved 2–0: Train rest defence."
+  },
+  {
+   "seq": 25,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "Ana proposed: Hand in the team sheet."
+  },
+  {
+   "seq": 26,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "Approved 2–0: Hand in the team sheet."
+  },
+  {
+   "seq": 27,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Promise kept. Reyes was told he starts. He thanked the board and asked who he is marking."
+  },
+  {
+   "seq": 28,
+   "stamp": "30:00",
+   "kind": "match",
+   "text": "The team sheet is in. Training focus: train rest defence."
+  },
+  {
+   "seq": 29,
+   "stamp": "30:00",
+   "kind": "match",
+   "text": "Ana started the match."
+  },
+  {
+   "seq": 30,
+   "stamp": "34:00",
+   "kind": "match",
+   "text": "The passage has ended MIL 0–0 NOR."
+  }
+ ],
+ "logSeq": 30,
+ "ballotSeq": 8
+}

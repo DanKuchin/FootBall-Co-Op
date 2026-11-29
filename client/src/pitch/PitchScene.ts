@@ -23,6 +23,10 @@ const RENDER_DELAY_TICKS = 3;
 const INK = 0x0b1016;
 const CREAM = 0xefe6cf;
 const GOLD = 0xffd23f;
+const BAD = 0xff8a7a;
+const DIM = 0xb9b29c;
+/** Our two centre-backs: the players this week's decisions are about. */
+const CENTRE_BACKS = [2, 3];
 
 interface Flash {
   idx: number;
@@ -185,6 +189,21 @@ export class PitchScene extends Phaser.Scene {
 
   addCallout(c: CalloutView): void {
     if (!this.ready || c.run !== this.lastRun) return;
+    if (c.kind === 'duel') {
+      // One of our centre-backs has just won or lost a header or a race: say so where it happened.
+      const f = this.frames[this.frames.length - 1];
+      if (!f || !c.text) return;
+      const at = this.proj.toScreen(f.players[c.player * 2]!, f.players[c.player * 2 + 1]!, 6);
+      this.banners.push({
+        lines: [{ text: pixelSafe(c.text, 40), scale: 1, color: c.good ? GOLD : BAD }],
+        startMs: this.time.now,
+        durMs: 2600,
+        blink: false,
+        x: at.x,
+        y: at.y - 6,
+      });
+      return;
+    }
     const team = c.team === 'home' ? this.info.home : this.info.away;
     const player = team.players[c.player % 11];
     const name = pixelSafe(player?.name ?? '', 12);
@@ -237,10 +256,10 @@ export class PitchScene extends Phaser.Scene {
   }
 
   /** A small plate with text, centred on x. */
-  private label(g: Phaser.GameObjects.Graphics, text: string, cx: number, y: number, color: number, bg = INK): void {
+  private label(g: Phaser.GameObjects.Graphics, text: string, cx: number, y: number, color: number, bg = INK, bgAlpha = 0.85): void {
     const w = textWidth(text);
     const x = Math.round(Phaser.Math.Clamp(cx - w / 2, 3, this.proj.viewW - w - 3));
-    g.fillStyle(bg, 0.85);
+    g.fillStyle(bg, bgAlpha);
     g.fillRect(x - 2, y - 2, w + 4, 9);
     this.text(g, text, x, y, 1, color);
   }
@@ -366,6 +385,8 @@ export class PitchScene extends Phaser.Scene {
         head -= 4;
       }
       if (i === owner) this.label(over, `${def.number} ${pixelSafe(def.name, 11)}`, sx, head - 6, CREAM);
+      // Our centre-backs always carry their names, so a watcher knows who just won or lost a duel.
+      else if (CENTRE_BACKS.includes(i)) this.label(over, pixelSafe(def.name, 11), sx, head - 6, DIM, INK, 0.55);
     }
     this.prevPos = moved;
 

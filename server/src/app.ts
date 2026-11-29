@@ -13,6 +13,7 @@ import {
   type ServerMessage,
 } from '@fc/shared';
 import { Room, RoomError, type Member, type RoomWorld } from './room';
+import { IncompatibleSave } from './saves';
 import type { SaveStore } from './store';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -109,7 +110,7 @@ export function createApp(opts: AppOptions): App {
     });
   }
 
-  /** A room in memory, or one brought back from its save. */
+  /** A room in memory, or one brought back from its save. Throws RoomError if the save cannot be opened. */
   function findRoom(code: string): Room | null {
     const live = rooms.get(code);
     if (live) return live;
@@ -120,8 +121,9 @@ export function createApp(opts: AppOptions): App {
       adopt(room);
       return room;
     } catch (e) {
+      if (e instanceof IncompatibleSave) throw new RoomError('save_incompatible', e.message);
       console.error(`could not restore room ${code}`, e);
-      return null;
+      throw new RoomError('save_incompatible', 'This room\'s save could not be read.');
     }
   }
 

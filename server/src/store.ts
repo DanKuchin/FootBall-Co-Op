@@ -28,9 +28,18 @@ export class SaveStore {
       .run(save.code, save.scenarioId, save.scenarioVersion, nowMs, JSON.stringify(save));
   }
 
-  load(code: string): RoomSave | null {
+  /** The save as it was written, whatever version that was. Room.fromSave migrates it. */
+  load(code: string): unknown {
     const row = this.db.prepare('SELECT data FROM saves WHERE code = ?').get(code) as { data: string } | undefined;
-    return row ? (JSON.parse(row.data) as RoomSave) : null;
+    return row ? JSON.parse(row.data) : null;
+  }
+
+  /** Put a save on disk exactly as given (for tests and for importing an old save). */
+  put(code: string, raw: unknown, nowMs: number): void {
+    const s = raw as { scenarioId?: string; scenarioVersion?: number };
+    this.db
+      .prepare('INSERT OR REPLACE INTO saves (code, scenario, version, updated_at, data) VALUES (?, ?, ?, ?, ?)')
+      .run(code, s.scenarioId ?? 'unknown', s.scenarioVersion ?? 0, nowMs, JSON.stringify(raw));
   }
 
   has(code: string): boolean {

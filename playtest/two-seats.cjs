@@ -56,6 +56,9 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await join(ana);
   const code = new URL(ana.page.url()).searchParams.get('room');
   await join(ben, code);
+  const meta = (await room(ana)).meta;
+  const runId = `${code}-${started}`;
+  console.log(`RUN ${runId} | ${meta.scenario} v${meta.scenarioVersion} | save ${meta.saveVersion} | engine ${meta.engine} | seeds ${meta.seeds.tuesday}/${meta.seeds.saturday} | spell ${meta.spellSec}s, deadline ${meta.deadlineSec}s, club day ${meta.daySec}s | reading ${WPM} wpm`);
   say(`Room ${code}. Both read the secretary's handover.`);
   await read(words((await room(ana)).handover.join(' ')));
   await ana.page.getByRole('button', { name: 'Take Recruitment' }).click();
@@ -141,6 +144,23 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await Promise.all([ana, ben].map((p) => read(p.day.reduce((n, c) => n + words(c.headline), 0) + words(r.physio.join(' ')) + words(r.promises.map((x) => x.terms + ' ' + x.detail).join(' ')))));
   note('Time to a Thursday recommendation', `${Math.round((Date.now() - thursday) / 1000)} s`);
 
+  // Each seat lodges its own view from its own desk, before either has said a word.
+  // Ana (recruitment + development) has the promise and the player in front of her.
+  // Ben (tactics + analysis) has Northgate and the one moment from Tuesday.
+  const lodgeView = async (p, pairWanted, training) => {
+    const options = await p.page.getByLabel('Centre-backs').locator('option').allInnerTexts();
+    const pick = options.find((o) => o.split(' + ').sort().join() === pairWanted.split(' + ').sort().join());
+    await p.page.getByLabel('Centre-backs').selectOption({ label: pick });
+    await p.page.getByLabel('Training').selectOption(training);
+    await p.page.getByRole('button', { name: 'Lodge my view' }).click();
+    await p.page.getByTestId('own-view-lodged').waitFor();
+  };
+  const benDesk = JSON.stringify(ben.day);
+  const benPair = /got in behind Hallam/.test(benDesk) ? 'Reyes + Brennan' : 'Hallam + Brennan';
+  await lodgeView(ana, 'Hallam + Reyes', 'recovery');
+  await lodgeView(ben, benPair, 'restDefence');
+  note('Private views before talking', `Ana: Hallam + Reyes, recovery (her desk has the promise and the physio's worry). Ben: ${benPair}, rest defence (his desk has Northgate's forwards and Tuesday's moment).`);
+
   // The selection rests on what Tuesday showed: this is the thing to be able to name before Saturday.
   const hallamLine = r.review ? '' : '';
   const tuesday = (await ben.page.evaluate(() => window.__fc.getState().room.log.map((l) => l.text))).join(' ');
@@ -176,15 +196,29 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await ben.page.getByTestId('review').waitFor({ timeout: 400000 });
   r = await room(ben);
   say(`Saturday ends ${r.review.headline}.`);
+  await shot(ben, '06-ben-final-review.png');
   for (const line of r.review.decided) console.log(`      decided: ${line}`);
   for (const line of r.review.happened) console.log(`      happened: ${line}`);
-  await shot(ben, '06-ben-final-review.png');
-  note('Whole flow', `${at()} from sitting down to the final review`);
+  for (const line of r.review.before) console.log(`      before: ${line}`);
   note('Promise', `${r.promises[0].status}: ${r.promises[0].detail}`);
+
+  // --- Monday --------------------------------------------------------------------------
+  await ana.page.getByRole('button', { name: /On to Monday/ }).click();
+  await ben.page.getByTestId('meeting-clock').waitFor();
+  const talk = (await room(ana)).desk.find((c) => c.id === 'mon-dev');
+  say(`Monday. Ana hears from the player: ${talk.headline}`);
+  await read(words(talk.headline + ' ' + talk.lines.join(' ')));
+  await propose(ana, 'Turn Fenwick Town down');
+  await vote(ben, 'yes');
+  await ana.page.getByTestId('week').waitFor({ timeout: 30000 });
+  r = await room(ben);
+  for (const line of r.week) console.log(`      week: ${line}`);
+  note('Whole flow', `${at()} from sitting down to the end of the week`);
+  console.log(`RESULTS ${runId} | ${r.meta.results.join(' | ')}`);
 
   // Leave the seats behind so a restart check can come back to this save.
   const seats = await Promise.all([ana, ben].map((p) => p.page.evaluate((c) => localStorage.getItem(`fc.seat.${c}`), code)));
-  fs.writeFileSync(path.join(OUT, 'save.json'), JSON.stringify({ code, seat: JSON.parse(seats[0]), headline: r.review.headline, decisions: r.decisions.map((d) => d.label), promise: r.promises[0].status, cashK: r.finance.cashK }, null, 2));
+  fs.writeFileSync(path.join(OUT, 'save.json'), JSON.stringify({ runId, code, seat: JSON.parse(seats[0]), results: r.meta.results, week: r.week, decisions: r.decisions.map((d) => d.label), promise: r.promises[0].status, cashK: r.finance.cashK }, null, 2));
   if (problems.length) console.log('browser errors:', problems.slice(0, 3));
   await browser.close();
 })().catch((e) => {

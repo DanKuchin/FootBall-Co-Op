@@ -279,3 +279,89 @@ export function buildDayEvidence(sc: RescueScenario, ins: Insights, f: DayFacts)
     },
   ];
 }
+
+/** What is known on the Monday, when a loan offer for the academy centre-back arrives. */
+export interface MondayFacts {
+  promise: 'none' | 'kept' | 'broken';
+  /** How the promise was made, in the words of the minutes. */
+  promiseMade: string;
+  playedSaturday: boolean;
+  duels: string;
+  centreBacksLeft: number;
+  cashK: number;
+  incident: { clipId: string; clock: string; text: string } | null;
+}
+
+/**
+ * One item per department for the loan decision. The player's own position
+ * depends on what the board did with its promise, and the report says so.
+ */
+export function buildMondayEvidence(sc: RescueScenario, f: MondayFacts): EvidenceCard[] {
+  const kid = playerById(sc, sc.promise.playerId);
+  const loan = sc.loan;
+  const opp = sc.fixtureTwo.opponent.name;
+  const talk =
+    f.promise === 'broken'
+      ? {
+          headline: `${kid.name} wants to go: "You told me I would play on Saturday and I watched it from the bench."`,
+          lines: [
+            `His position changed because of the promise. ${f.promiseMade} He was then left out against ${opp}.`,
+            `"${loan.from} are telling me I will play every week. I believe them more than I believe this club right now."`,
+            'If the board keeps him against his wishes he will stay and train, but he says he will not talk about a new contract.',
+          ],
+        }
+      : f.promise === 'kept'
+        ? {
+            headline: `${kid.name} wants to stay: "You said I would play and I played. I would rather fight for the shirt here."`,
+            lines: [
+              `His position comes from the promise being kept. ${f.promiseMade} He started against ${opp}.`,
+              `He knows ${loan.from} would play him every week. He thinks one more start here is worth more.`,
+              'If the board sends him out anyway he will go, and he will want to know what he did wrong.',
+            ],
+          }
+        : {
+            headline: `${kid.name} has no strong view: "Nobody has told me where I stand. I will do what the club thinks is best."`,
+            lines: [
+              'The board made him no promise this week, so there is nothing for him to hold it to.',
+              f.playedSaturday ? `He played against ${opp} and took that as a good sign.` : `He did not play against ${opp} and did not expect to.`,
+              'He would like someone to tell him the plan, whichever way it goes.',
+            ],
+          };
+  return [
+    {
+      id: 'mon-dev',
+      role: 'development',
+      title: `A conversation with ${kid.name}`,
+      ...talk,
+      basis: 'A private conversation. He asked that the board hears it from you.',
+    },
+    {
+      id: 'mon-rec',
+      role: 'recruitment',
+      title: `${loan.from}'s offer`,
+      headline: `${loan.from} will take ${kid.name} on loan until ${loan.until}, pay ${money(loan.feeK)} and cover his wages.`,
+      lines: [loan.pitch, `If he goes we have ${f.centreBacksLeft} centre-back${f.centreBacksLeft === 1 ? '' : 's'} for the run-in and ${money(f.cashK + loan.feeK)} in the bank.`],
+      basis: 'Written offer. They want an answer today.',
+    },
+    {
+      id: 'mon-tac',
+      role: 'tactics',
+      title: 'What we would be without him',
+      headline:
+        f.centreBacksLeft <= 2
+          ? `If ${kid.name} goes, one injury at centre-back leaves us with nobody: there would be exactly ${f.centreBacksLeft} left.`
+          : `We can cover his going: there would still be ${f.centreBacksLeft} centre-backs.`,
+      lines: [f.playedSaturday ? `On Saturday he ${f.duels}.` : 'He has not kicked a ball for us this week.', 'He is the quickest defender at the club, which mattered against a side that breaks.'],
+      basis: 'The squad list, and one spell on Saturday.',
+    },
+    {
+      id: 'mon-ana',
+      role: 'analysis',
+      title: f.incident ? 'His Saturday in one moment' : 'Nothing to show',
+      headline: f.incident ? `Watch ${f.incident.clock} before you vote: ${f.incident.text}` : `There is no footage of ${kid.name} from this week to judge him by.`,
+      lines: [f.incident ? 'One moment is one moment. It is still the only senior evidence from this week.' : 'Whatever the board decides, it decides without having seen him play.'],
+      basis: f.incident ? 'One clip from Saturday.' : 'No minutes this week.',
+      clipId: f.incident?.clipId,
+    },
+  ];
+}

@@ -183,6 +183,20 @@ describe('room server over WebSocket', () => {
     expect(ben2.frame).toEqual(ana2.frame);
   });
 
+  it('tells a player plainly when a room was saved by a version it can no longer open', async () => {
+    store.put('OLDX', { saveVersion: 1, code: 'OLDX', scenarioId: 'captain-decision', scenarioVersion: 1 }, Date.now());
+    const c = await connect();
+    const messages: string[] = [];
+    c.ws.on('message', (d) => {
+      const m = JSON.parse(String(d));
+      if (m.type === 'error') messages.push(`${m.code}: ${m.message}`);
+    });
+    c.send({ type: 'join_room', code: 'OLDX', name: 'Ana' });
+    await c.until(() => c.errors.length === 1, 'refusal');
+    expect(messages[0]).toMatch(/^save_incompatible: This room was saved by an early version of the game \(save format 1\)/);
+    expect(app.rooms.has('OLDX')).toBe(false);
+  });
+
   it('rejects bad identities and unknown rooms, and lets the newest tab take the seat', async () => {
     const ana = await connect();
     ana.send({ type: 'create_room', name: 'Ana' });

@@ -40,6 +40,8 @@ export type ActionId =
   | 'promise.make'
   | 'meeting.close'
   | 'day.close'
+  | 'loan.accept'
+  | 'week.close'
   | `train:${TrainingId}`
   /** select:<player in>:<player out> */
   | `select:${string}`;
@@ -51,7 +53,7 @@ export type RoleId = 'recruitment' | 'tactics' | 'development' | 'analysis';
 export const ROLE_IDS: RoleId[] = ['recruitment', 'tactics', 'development', 'analysis'];
 
 /** lobby: taking seats. meeting: before the deadline. aftermath: after it. Then the match and its review. */
-export type RoomPhase = 'lobby' | 'meeting' | 'aftermath' | 'matchday' | 'review' | 'clubday';
+export type RoomPhase = 'lobby' | 'meeting' | 'aftermath' | 'matchday' | 'review' | 'clubday' | 'monday' | 'done';
 
 export type Instruction = { type: 'lineHeight'; team: TeamId; value: LineHeight };
 
@@ -148,7 +150,7 @@ export interface SharedCard {
 }
 
 export interface DealView {
-  id: 'bid' | 'firm' | 'lead';
+  id: 'bid' | 'firm' | 'lead' | 'loan';
   title: string;
   lines: string[];
   status: 'open' | 'done' | 'gone' | 'unknown';
@@ -200,12 +202,44 @@ export interface ReviewView {
   decided: string[];
   /** What then happened on the pitch. Observations only: the review does not say why. */
   happened: string[];
+  /** What each member privately wanted before the board talked, once the team sheet is in. */
+  before: string[];
   /** Moments from this match that anyone can put on the TV. */
   incidents: Array<{ clipId: string; clock: string; text: string }>;
   /** The football numbers behind it. */
   numbers: Array<{ label: string; ours: string; theirs: string }>;
   /** What comes after this review. */
-  next: 'clubday' | 'end';
+  next: 'clubday' | 'monday';
+}
+
+/** A member's own view of Saturday's back pair and training, lodged before the board talks. Never binding. */
+export interface PreferenceView {
+  /** Squad ids of the two centre-backs, or null for "not sure yet". */
+  pair: [string, string] | null;
+  training: TrainingId | 'none' | null;
+}
+
+export interface PreferencesView {
+  mine: PreferenceView | null;
+  /** Members who have lodged a view. What they chose stays private until the team sheet is in. */
+  lodgedIds: string[];
+  /** Voting and sharing wait for these members (or for the first minute to pass). */
+  waitingFor: string[];
+  pairs: Array<{ a: string; b: string; label: string }>;
+}
+
+/** Facts about this run, so observations from different sessions are never mixed up. */
+export interface RunMeta {
+  scenario: string;
+  scenarioVersion: number;
+  saveVersion: number;
+  engine: number;
+  seeds: { tuesday: number; saturday: number };
+  spellSec: number;
+  deadlineSec: number;
+  daySec: number;
+  /** Final scores of the matches played so far. */
+  results: string[];
 }
 
 /** A member pointing at a spot on the pitch for everyone to see. Not stored. */
@@ -218,12 +252,16 @@ export interface PingView {
 
 /** A moment worth announcing over the pitch. Not stored; the record keeps goals. */
 export interface CalloutView {
-  kind: 'goal' | 'save' | 'wide';
+  /** duel: one of our centre-backs won or lost a header or a race. */
+  kind: 'goal' | 'save' | 'wide' | 'duel';
   team: TeamId;
   /** Index into the frame's player order (0..21). */
   player: number;
   run: number;
   tick: number;
+  /** For a duel: what happened, and whether it went our way. */
+  text?: string;
+  good?: boolean;
 }
 
 export const PING_MIN_INTERVAL_MS = 400;
@@ -275,6 +313,13 @@ export interface RoomView {
   opponentName: string;
   /** The first match's result, once it has been played. */
   lastResult: string | null;
+  /** The last few moments involving our centre-backs in the match on the TV. */
+  moments: Array<{ clock: string; text: string }>;
+  /** Private views before Thursday's discussion; null outside the club day. */
+  preferences: PreferencesView | null;
+  /** The week in order, once it is over. */
+  week: string[];
+  meta: RunMeta;
   /** The physio's assessments, once there is a match behind us. Everyone sees them. */
   physio: string[];
   /** The week's training focus, if the board has chosen one. */
@@ -362,6 +407,7 @@ export type ClientMessage =
   | { type: 'share'; evidenceId: string }
   | { type: 'play_clip'; clipId: string }
   | { type: 'next_day' }
+  | { type: 'prefer'; a: string | null; b: string | null; training: TrainingId | 'none' | null }
   | { type: 'kick_off' }
   | { type: 'restart_passage' }
   | { type: 'ping'; x: number; y: number }
@@ -374,6 +420,7 @@ export type ErrorCode =
   | 'room_full'
   | 'bad_identity'
   | 'not_allowed'
+  | 'save_incompatible'
   | 'superseded';
 
 export type ServerMessage =

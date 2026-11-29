@@ -33,6 +33,8 @@ export interface RescueScenario {
     player: SquadPlayer;
   };
   promise: { playerId: string };
+  /** The loan offer for the academy centre-back that arrives after the second match. Additive: older saves default it. */
+  loan: { from: string; feeK: number; until: string; pitch: string };
   /** Everyone who can play centre-back, for the selection between fixtures. */
   centreBacks: string[];
   /** The second match of the week and the club day before it. */

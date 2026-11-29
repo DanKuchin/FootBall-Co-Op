@@ -15,7 +15,7 @@
     "start": "npm run start -w @fc/server",
     "test": "vitest run",
     "typecheck": "tsc -p shared && tsc -p sim && tsc -p server && tsc -p client",
-    "sim:stats": "tsx sim/scripts/stats.ts"
+    "sim:balance": "tsx sim/scripts/balance.ts"
   },
   "devDependencies": {
     "concurrently": "^10.0.7",

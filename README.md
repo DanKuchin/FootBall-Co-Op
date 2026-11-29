@@ -48,10 +48,33 @@ origin, so no further configuration is needed.
 | `scenario/` | Versioned JSON content: teams and the seeded test passage |
 | `server/` | Room server: membership, permissions, clock, ballots and event order |
 | `client/` | React UI and the Phaser pixel-art pitch |
+| `playtest/` | Scripted four-person session for checking a build |
 
 The server owns the truth. Browsers send intentions (`propose`, `vote`) and
 render confirmed state. The simulation works in pitch metres; only
 `client/src/pitch/projection.ts` knows about the angled camera.
+
+All art is generated in code for now. The stadium, grass and markings are
+painted pixel by pixel in `client/src/pitch/stadium.ts`, players in
+`sprites.ts`, board-member portraits in `client/src/PixelAvatar.tsx`. The
+interface uses two self-hosted pixel fonts (Silkscreen and Pixelify Sans, both
+under the SIL Open Font License).
+
+## Playtest script
+
+`playtest/four-friends.cjs` plays a session as four people on four different
+screen sizes: one hosts, one reads everything first, one votes from the
+keyboard on a small laptop, one arrives late and refreshes mid-vote. It checks
+the things an observer would look for (can you vote without looking away from
+the match, does a latecomer understand why she cannot vote, does a 2-2 split
+keep the plan, do all four browsers agree) and saves what each person saw.
+
+```bash
+node playtest/four-friends.cjs
+```
+
+It needs the dev server running and Playwright with Chromium available; it is
+not installed by `npm install`.
 
 ## Rules implemented
 
@@ -66,6 +89,10 @@ render confirmed state. The simulation works in pitch metres; only
   rest follow over the next few seconds.
 - A disconnect leaves the clock running. The member resumes with a full
   snapshot of the live state.
+- Anyone can click the pitch to point at a spot. Everyone sees the pin in that
+  member's colour. Pointing is individual and is not recorded.
+- A formal vote is announced across the top of the TV with its countdown, and
+  can be cast there or with the Y and N keys.
 
 ## Not in this milestone
 

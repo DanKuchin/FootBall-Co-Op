@@ -1,11 +1,13 @@
 import {
   CLOSE_SUPERSEDED,
   normalizeRoomCode,
+  type CalloutView,
   type ClientMessage,
   type LineHeight,
   type MatchFrame,
   type MatchPhase,
   type MatchStatic,
+  type PingView,
   type RoomView,
   type ServerMessage,
 } from '@fc/shared';
@@ -103,6 +105,8 @@ export class Connection {
   };
   private listeners = new Set<() => void>();
   private frameListeners = new Set<(f: MatchFrame) => void>();
+  private pingListeners = new Set<(p: PingView) => void>();
+  private calloutListeners = new Set<(c: CalloutView) => void>();
   private ws: WebSocket | null = null;
   private seat: (Seat & { code: string }) | null = null;
   private retryTimer: number | null = null;
@@ -121,6 +125,18 @@ export class Connection {
   onFrame(fn: (f: MatchFrame) => void): () => void {
     this.frameListeners.add(fn);
     return () => this.frameListeners.delete(fn);
+  }
+
+  /** Someone pointed at the pitch. */
+  onPing(fn: (p: PingView) => void): () => void {
+    this.pingListeners.add(fn);
+    return () => this.pingListeners.delete(fn);
+  }
+
+  /** A goal, save or miss to announce over the pitch. */
+  onCallout(fn: (c: CalloutView) => void): () => void {
+    this.calloutListeners.add(fn);
+    return () => this.calloutListeners.delete(fn);
   }
 
   private set(patch: Partial<ConnState>): void {
@@ -228,6 +244,12 @@ export class Connection {
         case 'frame':
           this.acceptFrame(msg.frame);
           break;
+        case 'ping':
+          for (const fn of this.pingListeners) fn(msg.ping);
+          break;
+        case 'callout':
+          for (const fn of this.calloutListeners) fn(msg.callout);
+          break;
         case 'error':
           if (msg.code === 'superseded') break; // handled on close
           if (welcomed) {
@@ -301,5 +323,5 @@ export class Connection {
 
 export const connection = new Connection();
 
-// Handy when poking at a development build from the browser console.
-if (import.meta.env.DEV) (window as unknown as { __fc?: Connection }).__fc = connection;
+// Read-only handle for the browser console and the scripted playtest.
+(window as unknown as { __fc?: Connection }).__fc = connection;

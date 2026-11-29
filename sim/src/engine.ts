@@ -426,6 +426,7 @@ function resolveShot(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const team = teamOf(shooter);
   const defending = other(team);
   const outcome = b.shot!;
+  ev.push({ type: 'shotEnd', tick: s.tick, by: shooter, outcome });
   if (outcome === 'goal') {
     s.score[team]++;
     ev.push({ type: 'goal', tick: s.tick, team, scorer: shooter });
@@ -902,11 +903,22 @@ export function toFrame(def: PassageDef, s: MatchState, run: number): MatchFrame
     clockSec: def.startClockSec + s.tick / TICKS_PER_SECOND,
     score: [s.score.home, s.score.away],
     possession: s.possession,
-    ball: [r1(s.ball.x), r1(s.ball.y), s.ball.mode === 'owned' ? s.ball.ownerIdx : -1],
+    ball: [r1(s.ball.x), r1(s.ball.y), s.ball.mode === 'owned' ? s.ball.ownerIdx : -1, r1(ballHeight(s))],
     players,
     lineHeight: s.teamLine.home,
     adopted,
   };
+}
+
+/** The simulation is flat; height is a presentation arc so long balls and shots read as airborne. */
+function ballHeight(s: MatchState): number {
+  const b = s.ball;
+  if (b.mode !== 'flight') return 0;
+  const span = Math.max(1, b.arriveTick - b.startTick);
+  const p = clamp((s.tick - b.startTick) / span, 0, 1);
+  const length = Math.hypot(b.vx, b.vy) * span * DT;
+  const peak = b.shot ? 1.4 : b.lofted ? Math.min(7, length * 0.14) : Math.min(0.8, length * 0.03);
+  return peak * 4 * p * (1 - p);
 }
 
 /** Average x of a team's four defenders, in pitch coordinates. */

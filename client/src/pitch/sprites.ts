@@ -1,105 +1,88 @@
 import type Phaser from 'phaser';
-import type { KitView } from '@fc/shared';
+import type { MatchStatic } from '@fc/shared';
+import { hash2, rgb, shade, type RGB } from './painter';
 
 // Placeholder pixel footballers, generated at start-up so the build needs no
-// art files yet. Two frames each: standing and mid-stride.
+// art files yet. Each player gets his own skin, hair and haircut; the run
+// cycle is one stride frame, mirrored for the other leg.
 
-const STAND = [
-  '..HHH..',
-  '..SSS..',
-  '..SSS..',
-  '.TTTTT.',
-  'TTTTTTT',
-  'STTTTTA',
-  '.TTTTT.',
-  '.BBBBB.',
-  '.BB.BB.',
-  '.SS.SS.',
-  '.KK.KK.',
-  '.OO.OO.',
+const HEADS = [
+  ['..HHH..', '.HHHHH.', '..SSS..', '..SSS..'],
+  ['.......', '..HHH..', '..SSS..', '..SSS..'],
+  ['..HHH..', '.HHHHH.', '.HSSSH.', '..SSS..'],
+  ['.HHHHH.', '.HHHHH.', '..SSS..', '..SSS..'],
 ];
 
-const STRIDE = [
-  '..HHH..',
-  '..SSS..',
-  '..SSS..',
-  '.TTTTT.',
-  'TTTTTTT',
-  'STTTTTA',
-  '.TTTTT.',
-  '.BBBBB.',
-  '.BB.BB.',
-  'SS...SS',
-  'KK...KK',
-  'OO...OO',
-];
+const STAND = ['.TTTTt.', 'TTTTTtt', 'ATTTTtS', '.TTTTt.', '.BBBBb.', '.BB.Bb.', '.SS.SS.', '.KK.KK.', '.OO.OO.'];
+const STRIDE = ['.TTTTtS', 'TTTTTtt', 'ATTTTt.', '.TTTTt.', '.BBBBb.', '.BB.Bb.', '.SS.KK.', '.KK.OO.', '.OO....'];
 
 export const SPRITE_W = 9;
-export const SPRITE_H = 14;
-const OUTLINE = 0x0b1016;
+export const SPRITE_H = 15;
+const OUTLINE = '#0b1016';
+const SKINS = ['#f0c8a0', '#dba878', '#a9713f', '#70482a'];
+const HAIRS = ['#2a1c14', '#5a3a1c', '#c9a23f', '#101014', '#7a2e1a'];
 
-const hex = (c: string) => parseInt(c.replace('#', ''), 16);
+const css = (c: RGB) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
-function drawFigure(scene: Phaser.Scene, key: string, rows: string[], colors: Record<string, number>): void {
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+function drawFigure(scene: Phaser.Scene, key: string, rows: string[], colors: Record<string, RGB>): void {
+  if (scene.textures.exists(key)) scene.textures.remove(key);
+  const tex = scene.textures.createCanvas(key, SPRITE_W, SPRITE_H)!;
+  const ctx = tex.getContext();
   // Dark outline first so the figure reads against the grass.
-  g.fillStyle(OUTLINE, 1);
+  ctx.fillStyle = OUTLINE;
   rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) if (row[x] !== '.') g.fillRect(x, y, 3, 3);
+    for (let x = 0; x < row.length; x++) if (row[x] !== '.') ctx.fillRect(x, y, 3, 3);
   });
   rows.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
       const c = row[x]!;
       if (c === '.') continue;
-      g.fillStyle(colors[c]!, 1);
-      g.fillRect(x + 1, y + 1, 1, 1);
+      ctx.fillStyle = css(colors[c]!);
+      ctx.fillRect(x + 1, y + 1, 1, 1);
     }
   });
-  g.generateTexture(key, SPRITE_W, SPRITE_H);
-  g.destroy();
+  tex.refresh();
 }
 
-export function playerTextureKey(team: string, keeper: boolean, captain: boolean, stride: boolean): string {
-  return `p-${team}-${keeper ? 'gk' : captain ? 'cap' : 'out'}-${stride ? 'b' : 'a'}`;
-}
+export const playerTextureKey = (index: number, stride: boolean) => `pl-${index}-${stride ? 'run' : 'stand'}`;
 
-export function makeTeamTextures(scene: Phaser.Scene, team: string, kit: KitView): void {
-  const variants: Array<{ keeper: boolean; captain: boolean }> = [
-    { keeper: false, captain: false },
-    { keeper: false, captain: true },
-    { keeper: true, captain: false },
-  ];
-  for (const v of variants) {
-    const shirt = hex(v.keeper ? kit.keeper : kit.shirt);
-    const colors: Record<string, number> = {
-      H: 0x2a1c14,
-      S: 0xe2b48c,
+export function makePlayerTextures(scene: Phaser.Scene, info: MatchStatic): void {
+  for (let i = 0; i < 22; i++) {
+    const team = i < 11 ? info.home : info.away;
+    const def = team.players[i % 11]!;
+    const keeper = def.line === 'gk';
+    const shirt = rgb(keeper ? team.kit.keeper : team.kit.shirt);
+    const shorts = keeper ? rgb('#1c1c22') : rgb(team.kit.shorts);
+    const skin = rgb(SKINS[Math.floor(hash2(i, 11) * SKINS.length)]!);
+    const colors: Record<string, RGB> = {
+      H: rgb(HAIRS[Math.floor(hash2(i, 23) * HAIRS.length)]!),
+      S: skin,
       T: shirt,
-      // The captain's armband sits where the far hand would be.
-      A: v.captain ? 0xffd23f : 0xe2b48c,
-      B: v.keeper ? 0x1a1a1a : hex(kit.shorts),
-      K: v.keeper ? shirt : hex(kit.socks),
-      O: 0x16181c,
+      t: shade(shirt, 0.8),
+      // The captain's armband sits at the end of the near arm.
+      A: def.captain ? rgb('#ffd23f') : skin,
+      B: shorts,
+      b: shade(shorts, 0.8),
+      K: keeper ? shirt : rgb(team.kit.socks),
+      O: rgb('#16181c'),
     };
-    for (const stride of [false, true]) {
-      const key = playerTextureKey(team, v.keeper, v.captain, stride);
-      if (scene.textures.exists(key)) scene.textures.remove(key);
-      const rows = (stride ? STRIDE : STAND).map((r, i) => (v.captain && i === 4 ? 'TTTTTTA' : r));
-      drawFigure(scene, key, rows, colors);
-    }
+    const head = HEADS[Math.floor(hash2(i, 37) * HEADS.length)]!;
+    drawFigure(scene, playerTextureKey(i, false), [...head, ...STAND], colors);
+    drawFigure(scene, playerTextureKey(i, true), [...head, ...STRIDE], colors);
   }
 }
 
 export function makeBallTexture(scene: Phaser.Scene): void {
   if (scene.textures.exists('ball')) return;
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  g.fillStyle(OUTLINE, 1);
-  g.fillRect(1, 0, 3, 5);
-  g.fillRect(0, 1, 5, 3);
-  g.fillStyle(0xffffff, 1);
-  g.fillRect(1, 1, 3, 3);
-  g.fillStyle(0xc9d2dc, 1);
-  g.fillRect(3, 3, 1, 1);
-  g.generateTexture('ball', 5, 5);
-  g.destroy();
+  const tex = scene.textures.createCanvas('ball', 5, 5)!;
+  const ctx = tex.getContext();
+  ctx.fillStyle = OUTLINE;
+  ctx.fillRect(1, 0, 3, 5);
+  ctx.fillRect(0, 1, 5, 3);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(1, 1, 3, 3);
+  ctx.fillStyle = '#c1cad6';
+  ctx.fillRect(3, 3, 1, 1);
+  ctx.fillRect(2, 2, 1, 1);
+  tex.refresh();
 }

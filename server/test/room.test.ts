@@ -142,6 +142,35 @@ describe('room', () => {
     expect(code(() => room.handle(members[1]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed');
   });
 
+  it('relays pitch pings with the sender\'s seat, clamped and rate limited', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben']);
+    const pings: unknown[] = [];
+    room.setListener({ roomChanged() {}, frame() {}, callout() {}, ping: (p) => pings.push(p) });
+    room.handle(members[1]!.id, { type: 'ping', x: 40.26, y: 500 }, clock.now);
+    room.handle(members[1]!.id, { type: 'ping', x: 41, y: 20 }, clock.now); // same instant: dropped
+    clock.run(1000);
+    room.handle(members[1]!.id, { type: 'ping', x: -9, y: 20 }, clock.now);
+    expect(pings).toEqual([
+      { memberId: members[1]!.id, seat: 1, x: 40.3, y: 68 },
+      { memberId: members[1]!.id, seat: 1, x: 0, y: 20 },
+    ]);
+    expect(code(() => room.handle(members[0]!.id, { type: 'ping', x: Number.NaN, y: 1 }, clock.now))).toBe('bad_request');
+    expect(code(() => room.handle(members[0]!.id, { type: 'ping', x: '4' as never, y: 1 }, clock.now))).toBe('bad_request');
+  });
+
+  it('announces goals and missed shots over the pitch', () => {
+    const { room, members, clock } = setup(['Ana', 'Ben']);
+    const callouts: Array<{ kind: string; run: number }> = [];
+    room.setListener({ roomChanged() {}, frame() {}, ping() {}, callout: (c) => callouts.push(c) });
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(def.durationSec * 1000 + 1000);
+    expect(room.match.phase).toBe('finished');
+    const goals = room.match.score.home + room.match.score.away - def.score.home - def.score.away;
+    expect(callouts.filter((c) => c.kind === 'goal')).toHaveLength(goals);
+    expect(callouts.some((c) => c.kind === 'save' || c.kind === 'wide')).toBe(true);
+    expect(callouts.every((c) => c.run === 1)).toBe(true);
+  });
+
   it('keeps the match running while a member is away and caps the room at four', () => {
     const { room, members, clock } = setup(['Ana', 'Ben', 'Cy', 'Di']);
     room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);

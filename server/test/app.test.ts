@@ -25,7 +25,7 @@ class Client {
         this.frame = msg.frame;
       } else if (msg.type === 'room') this.room = msg.room;
       else if (msg.type === 'frame') this.frame = msg.frame;
-      else this.errors.push(msg.code);
+      else if (msg.type === 'error') this.errors.push(msg.code);
       this.wake();
     });
     this.ws.on('close', (code) => {

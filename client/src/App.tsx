@@ -53,11 +53,12 @@ function Lobby({ busy, error }: { busy: boolean; error: string | null }) {
   return (
     <main className="lobby">
       <div className="card">
+        <div className="crest" aria-hidden="true" />
         <p className="eyebrow">Co-op Football Management</p>
-        <h1>The boardroom</h1>
+        <h1>The Boardroom</h1>
         <p className="muted">
-          Open a room, send the link to a friend, and run the club by vote. This build is the first milestone: one
-          passage of play and one real decision.
+          Open a room, send the link to your friends, and run the club by vote. Up to four of you watch the same match
+          on the boardroom TV.
         </p>
 
         {error && (

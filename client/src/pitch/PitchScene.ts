@@ -1,7 +1,18 @@
 import Phaser from 'phaser';
-import { PITCH_LENGTH as L, PITCH_WIDTH as W, type MatchFrame, type MatchStatic } from '@fc/shared';
+import {
+  LINE_HEIGHT_LABEL,
+  PITCH_LENGTH as L,
+  PITCH_WIDTH as W,
+  type CalloutView,
+  type MatchFrame,
+  type MatchStatic,
+  type PingView,
+} from '@fc/shared';
+import { seatColorNumber } from '../seats';
+import { pixelSafe, plotText, textWidth } from './pixelFont';
 import { makeProjection, type Projection } from './projection';
-import { SPRITE_H, makeBallTexture, makeTeamTextures, playerTextureKey } from './sprites';
+import { SPRITE_H, makeBallTexture, makePlayerTextures, playerTextureKey } from './sprites';
+import { paintStadium } from './stadium';
 
 // Draws confirmed match frames. The server sends ten frames a second; the
 // scene renders slightly in the past and interpolates between two of them, so
@@ -9,20 +20,46 @@ import { SPRITE_H, makeBallTexture, makeTeamTextures, playerTextureKey } from '.
 
 const TICK_MS = 50;
 const RENDER_DELAY_TICKS = 3;
-const GRASS_A = 0x2f8f46;
-const GRASS_B = 0x2a8240;
-const SURROUND = 0x1f5f33;
-const LINE = 0xf3f7f0;
+const INK = 0x0b1016;
+const CREAM = 0xefe6cf;
+const GOLD = 0xffd23f;
 
 interface Flash {
   idx: number;
   startMs: number;
 }
 
+interface Ping {
+  x: number;
+  y: number;
+  color: number;
+  name: string;
+  startMs: number;
+}
+
+interface Banner {
+  lines: Array<{ text: string; scale: number; color: number }>;
+  startMs: number;
+  durMs: number;
+  blink: boolean;
+  /** Screen anchor (centre of the block). */
+  x: number;
+  y: number;
+}
+
+export interface PitchSceneOptions {
+  info: MatchStatic;
+  /** The viewer clicked the pitch at this spot (metres). */
+  onPoint(x: number, y: number): void;
+  memberName(memberId: string): string;
+}
+
 export class PitchScene extends Phaser.Scene {
+  private opts!: PitchSceneOptions;
   private info!: MatchStatic;
   private proj!: Projection;
-  private pitchGfx!: Phaser.GameObjects.Graphics;
+  private backdrop: Phaser.GameObjects.Image | null = null;
+  private backdropSeq = 0;
   private underGfx!: Phaser.GameObjects.Graphics;
   private overGfx!: Phaser.GameObjects.Graphics;
   private sprites: Phaser.GameObjects.Image[] = [];
@@ -31,7 +68,13 @@ export class PitchScene extends Phaser.Scene {
   private tickEstimate = 0;
   private lastAdopted = -1;
   private lastRun = -1;
+  private lastLineHeight = '';
+  private lineX = 0;
+  private ghost: { x: number; startMs: number } | null = null;
   private flashes: Flash[] = [];
+  private pings: Ping[] = [];
+  private banners: Banner[] = [];
+  private trail: Array<{ x: number; y: number }> = [];
   private prevPos: number[] = [];
   private stridePhase: number[] = [];
   private ready = false;
@@ -42,31 +85,34 @@ export class PitchScene extends Phaser.Scene {
     super('pitch');
   }
 
-  init(data: { info: MatchStatic }): void {
+  init(data: PitchSceneOptions): void {
+    this.opts = data;
     this.info = data.info;
   }
 
   create(): void {
-    makeTeamTextures(this, 'home', this.info.home.kit);
-    makeTeamTextures(this, 'away', this.info.away.kit);
+    makePlayerTextures(this, this.info);
     makeBallTexture(this);
     this.homeColor = parseInt(this.info.home.kit.shirt.replace('#', ''), 16);
 
-    this.pitchGfx = this.add.graphics().setDepth(-10);
     this.underGfx = this.add.graphics().setDepth(-5);
     this.overGfx = this.add.graphics().setDepth(100000);
 
     for (let i = 0; i < 22; i++) {
-      const team = i < 11 ? this.info.home : this.info.away;
-      const p = team.players[i % 11]!;
-      const key = playerTextureKey(team.id, p.line === 'gk', p.captain, false);
-      this.sprites.push(this.add.image(0, 0, key).setOrigin(0.5, 1));
+      this.sprites.push(this.add.image(0, 0, playerTextureKey(i, false)).setOrigin(0.5, 1));
       this.stridePhase.push(i * 37);
     }
     this.ball = this.add.image(0, 0, 'ball').setOrigin(0.5, 0.8);
 
     this.layout(this.scale.gameSize.width, this.scale.gameSize.height);
     this.scale.on(Phaser.Scale.Events.RESIZE, (size: Phaser.Structs.Size) => this.layout(size.width, size.height));
+
+    // Click the pitch to point something out to the rest of the board.
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+      const g = this.proj.toPitch(pointer.x, pointer.y);
+      if (g.x < -3 || g.x > L + 3 || g.y < -3 || g.y > W + 3) return;
+      this.opts.onPoint(Phaser.Math.Clamp(g.x, 0, L), Phaser.Math.Clamp(g.y, 0, W));
+    });
 
     this.ready = true;
     for (const f of this.pending.splice(0)) this.pushFrame(f);
@@ -81,8 +127,12 @@ export class PitchScene extends Phaser.Scene {
       // New passage (or first frame): forget everything from the old one.
       this.frames = [];
       this.flashes = [];
+      this.banners = [];
+      this.trail = [];
+      this.ghost = null;
       this.lastRun = frame.run;
       this.lastAdopted = frame.adopted;
+      this.lastLineHeight = frame.lineHeight;
       this.tickEstimate = frame.tick;
       this.prevPos = [];
     }
@@ -97,106 +147,102 @@ export class PitchScene extends Phaser.Scene {
     if (Math.abs(diff) > 8 || frame.phase !== 'live') this.tickEstimate = frame.tick;
     else this.tickEstimate += diff * 0.12;
 
-    // A player who has just reacted to the instruction gets a brief ring.
-    if (frame.adopted !== this.lastAdopted) {
+    if (frame.lineHeight !== this.lastLineHeight) {
+      // A new instruction: remember where the line stood, and say what was sent.
+      this.lastLineHeight = frame.lineHeight;
+      this.lastAdopted = frame.adopted;
+      this.ghost = { x: this.lineX, startMs: this.time.now };
+      this.banners.push({
+        lines: [
+          { text: LINE_HEIGHT_LABEL[frame.lineHeight], scale: 3, color: GOLD },
+          { text: 'INSTRUCTION SENT TO THE PLAYERS', scale: 1, color: CREAM },
+        ],
+        startMs: this.time.now,
+        durMs: 3200,
+        blink: false,
+        x: this.proj.viewW / 2,
+        y: this.proj.toScreen(L / 2, 8).y,
+      });
+    } else if (frame.adopted !== this.lastAdopted) {
+      // A player who has just reacted to the instruction gets a brief ring.
       const fresh = frame.adopted & ~this.lastAdopted;
       for (let i = 0; i < 11; i++) if (fresh & (1 << i)) this.flashes.push({ idx: i, startMs: this.time.now });
       this.lastAdopted = frame.adopted;
     }
   }
 
+  addPing(ping: PingView): void {
+    if (!this.ready) return;
+    this.pings.push({
+      x: ping.x,
+      y: ping.y,
+      color: seatColorNumber(ping.seat),
+      name: pixelSafe(this.opts.memberName(ping.memberId), 10),
+      startMs: this.time.now,
+    });
+    if (this.pings.length > 12) this.pings.shift();
+  }
+
+  addCallout(c: CalloutView): void {
+    if (!this.ready || c.run !== this.lastRun) return;
+    const team = c.team === 'home' ? this.info.home : this.info.away;
+    const player = team.players[c.player % 11];
+    const name = pixelSafe(player?.name ?? '', 12);
+    // Shots are aimed at the other side's goal.
+    const goalX = c.team === 'home' ? L : 0;
+    if (c.kind === 'goal') {
+      this.banners.push({
+        lines: [
+          { text: 'GOAL!', scale: 5, color: GOLD },
+          { text: `${name}  ${team.shortName}`, scale: 2, color: CREAM },
+        ],
+        startMs: this.time.now,
+        durMs: 4200,
+        blink: true,
+        x: this.proj.viewW / 2,
+        y: this.proj.toScreen(L / 2, 22).y,
+      });
+      return;
+    }
+    const at = this.proj.toScreen(goalX + (goalX ? -9 : 9), W / 2, 5);
+    this.banners.push({
+      lines: [
+        { text: c.kind === 'save' ? 'SAVED' : 'OFF TARGET', scale: 2, color: CREAM },
+        { text: name, scale: 1, color: CREAM },
+      ],
+      startMs: this.time.now,
+      durMs: 1900,
+      blink: false,
+      x: at.x,
+      y: at.y,
+    });
+  }
+
   private layout(w: number, h: number): void {
     this.proj = makeProjection(w, h);
-    this.drawPitch(w, h);
+    const key = `stadium-${++this.backdropSeq}`;
+    this.textures.addCanvas(key, paintStadium(this.proj, this.info));
+    const old = this.backdrop;
+    this.backdrop = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-10);
+    if (old) {
+      const oldKey = old.texture.key;
+      old.destroy();
+      this.textures.remove(oldKey);
+    }
   }
 
-  private quad(g: Phaser.GameObjects.Graphics, x0: number, y0: number, x1: number, y1: number, color: number): void {
-    const a = this.proj.toScreen(x0, y0);
-    const b = this.proj.toScreen(x1, y0);
-    const c = this.proj.toScreen(x1, y1);
-    const d = this.proj.toScreen(x0, y1);
-    g.fillStyle(color, 1);
-    g.fillPoints([a, b, c, d].map((p) => new Phaser.Math.Vector2(Math.round(p.x), Math.round(p.y))), true);
+  private text(g: Phaser.GameObjects.Graphics, text: string, x: number, y: number, scale: number, color: number, alpha = 1): void {
+    g.fillStyle(color, alpha);
+    plotText(text, Math.round(x), Math.round(y), scale, (px, py, size) => g.fillRect(px, py, size, size));
   }
 
-  private path(g: Phaser.GameObjects.Graphics, pts: Array<[number, number, number?]>, close = false): void {
-    const out = pts.map(([x, y, z]) => {
-      const p = this.proj.toScreen(x, y, z ?? 0);
-      return new Phaser.Math.Vector2(Math.round(p.x) + 0.5, Math.round(p.y) + 0.5);
-    });
-    g.strokePoints(out, close);
-  }
-
-  private drawPitch(w: number, h: number): void {
-    const g = this.pitchGfx;
-    g.clear();
-    g.fillStyle(0x0d1218, 1);
-    g.fillRect(0, 0, w, h);
-
-    // Stand and crowd behind the far touchline.
-    const farLeft = this.proj.toScreen(-5, -5);
-    const farRight = this.proj.toScreen(L + 5, -5);
-    const standTop = Math.max(0, Math.round(farLeft.y) - 16);
-    g.fillStyle(0x161d27, 1);
-    g.fillRect(Math.round(farLeft.x) - 6, standTop, Math.round(farRight.x - farLeft.x) + 12, Math.round(farLeft.y) - standTop);
-    const crowd = [0x2a3442, 0x39465a, 0x4a3038, 0x2f3d33];
-    for (let row = 0; row < 4; row++) {
-      for (let x = Math.round(farLeft.x) - 4; x < farRight.x + 4; x += 3) {
-        const n = (x * 7 + row * 13) % 11;
-        if (n < 4) continue;
-        g.fillStyle(crowd[(x + row) % crowd.length]!, 1);
-        g.fillRect(x, standTop + 2 + row * 3, 2, 2);
-      }
-    }
-
-    this.quad(g, -5, -5, L + 5, W + 4, SURROUND);
-    const stripes = 12;
-    for (let i = 0; i < stripes; i++) {
-      this.quad(g, (L / stripes) * i, 0, (L / stripes) * (i + 1), W, i % 2 ? GRASS_B : GRASS_A);
-    }
-
-    g.lineStyle(1, LINE, 0.9);
-    this.path(g, [[0, 0], [L, 0], [L, W], [0, W]], true);
-    this.path(g, [[L / 2, 0], [L / 2, W]]);
-    const circle: Array<[number, number]> = [];
-    for (let i = 0; i <= 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
-      circle.push([L / 2 + Math.cos(a) * 9.15, W / 2 + Math.sin(a) * 9.15]);
-    }
-    this.path(g, circle);
-    for (const side of [0, 1]) {
-      const gx = side ? L : 0;
-      const dir = side ? -1 : 1;
-      this.path(g, [[gx, W / 2 - 20.16], [gx + dir * 16.5, W / 2 - 20.16], [gx + dir * 16.5, W / 2 + 20.16], [gx, W / 2 + 20.16]]);
-      this.path(g, [[gx, W / 2 - 9.16], [gx + dir * 5.5, W / 2 - 9.16], [gx + dir * 5.5, W / 2 + 9.16], [gx, W / 2 + 9.16]]);
-      const arc: Array<[number, number]> = [];
-      for (let i = -10; i <= 10; i++) {
-        const a = (i / 10) * 0.93;
-        arc.push([gx + dir * (11 + Math.cos(a) * 9.15), W / 2 + Math.sin(a) * 9.15]);
-      }
-      this.path(g, arc);
-      const spot = this.proj.toScreen(gx + dir * 11, W / 2);
-      g.fillStyle(LINE, 0.9);
-      g.fillRect(Math.round(spot.x), Math.round(spot.y), 1, 1);
-    }
-    const centre = this.proj.toScreen(L / 2, W / 2);
-    g.fillStyle(LINE, 0.9);
-    g.fillRect(Math.round(centre.x), Math.round(centre.y), 1, 1);
-
-    // Goals: net first, then the frame.
-    for (const side of [0, 1]) {
-      const gx = side ? L : 0;
-      const back = gx + (side ? 2.2 : -2.2);
-      const y0 = W / 2 - 3.66;
-      const y1 = W / 2 + 3.66;
-      g.lineStyle(1, 0xcfd8e3, 0.45);
-      this.path(g, [[gx, y0, 2.44], [back, y0, 1.6], [back, y0, 0]]);
-      this.path(g, [[gx, y1, 2.44], [back, y1, 1.6], [back, y1, 0]]);
-      this.path(g, [[back, y0, 1.6], [back, y1, 1.6]]);
-      this.path(g, [[back, y0, 0], [back, y1, 0]]);
-      g.lineStyle(1, 0xffffff, 1);
-      this.path(g, [[gx, y0, 0], [gx, y0, 2.44], [gx, y1, 2.44], [gx, y1, 0]]);
-    }
+  /** A small plate with text, centred on x. */
+  private label(g: Phaser.GameObjects.Graphics, text: string, cx: number, y: number, color: number, bg = INK): void {
+    const w = textWidth(text);
+    const x = Math.round(Phaser.Math.Clamp(cx - w / 2, 3, this.proj.viewW - w - 3));
+    g.fillStyle(bg, 0.85);
+    g.fillRect(x - 2, y - 2, w + 4, 9);
+    this.text(g, text, x, y, 1, color);
   }
 
   override update(_time: number, delta: number): void {
@@ -218,6 +264,8 @@ export class PitchScene extends Phaser.Scene {
     const span = b.tick - a.tick;
     const t = span > 0 ? Phaser.Math.Clamp((renderTick - a.tick) / span, 0, 1) : 0;
     const mix = (u: number, v: number) => u + (v - u) * t;
+    const now = this.time.now;
+    const P = this.proj;
 
     const under = this.underGfx;
     const over = this.overGfx;
@@ -234,22 +282,54 @@ export class PitchScene extends Phaser.Scene {
     }
     if (defenders) {
       lineX /= defenders;
-      under.fillStyle(this.homeColor, 0.85);
-      for (let y = 0; y < W; y += 3) {
-        const p0 = this.proj.toScreen(lineX, y);
-        const p1 = this.proj.toScreen(lineX, Math.min(W, y + 1.5));
-        const x = Math.round(p0.x);
-        under.fillRect(x, Math.round(p0.y), 1, Math.max(1, Math.round(p1.y - p0.y)));
+      this.lineX = lineX;
+      this.dashes(under, lineX, this.homeColor, 0.9);
+    }
+
+    // Where the line stood when the last instruction went out, fading away.
+    if (this.ghost) {
+      const k = (now - this.ghost.startMs) / 12000;
+      if (k >= 1) this.ghost = null;
+      else {
+        const alpha = 0.75 * (1 - k);
+        this.dashes(under, this.ghost.x, CREAM, alpha);
+        const from = P.toScreen(this.ghost.x, W / 2);
+        const to = P.toScreen(lineX, W / 2);
+        const gap = Math.abs(to.x - from.x);
+        if (gap > 14) {
+          const glyph = to.x < from.x ? '<' : '>';
+          const count = Math.min(6, Math.floor(gap / 8));
+          const drift = ((now / 120) % 8) * (to.x < from.x ? -1 : 1);
+          for (let i = 0; i < count; i++) {
+            const x = Math.min(from.x, to.x) + ((i + 0.5) * gap) / count + drift * 0.5;
+            this.text(under, glyph, x - 1, from.y - 2, 1, GOLD, alpha);
+          }
+        }
       }
     }
 
+    // Pings: rings on the grass now, pins and names later (above the players).
+    this.pings = this.pings.filter((p) => now - p.startMs < 4500);
+    for (const p of this.pings) {
+      const age = now - p.startMs;
+      const s = P.toScreen(p.x, p.y);
+      const sx = Math.round(s.x);
+      const sy = Math.round(s.y);
+      for (const offset of [0, 600]) {
+        const k = ((age + offset) % 1200) / 1200;
+        under.lineStyle(1, p.color, (1 - k) * Math.min(1, (4500 - age) / 600));
+        under.strokeEllipse(sx + 0.5, sy + 0.5, 6 + k * 26, 3 + k * 12);
+      }
+      under.fillStyle(p.color, 1);
+      under.fillRect(sx - 1, sy, 3, 1);
+    }
+
     const owner = t < 0.5 ? a.ball[2] : b.ball[2];
-    const now = this.time.now;
     const moved: number[] = [];
     for (let i = 0; i < 22; i++) {
       const x = mix(a.players[i * 2]!, b.players[i * 2]!);
       const y = mix(a.players[i * 2 + 1]!, b.players[i * 2 + 1]!);
-      const s = this.proj.toScreen(x, y);
+      const s = P.toScreen(x, y);
       const sx = Math.round(s.x);
       const sy = Math.round(s.y);
 
@@ -261,27 +341,31 @@ export class PitchScene extends Phaser.Scene {
         under.strokeEllipse(sx + 0.5, sy + 0.5, 15, 7);
       }
 
-      // Stride while moving.
+      // Stride while moving: one frame, mirrored for the other leg.
       const px = this.prevPos[i * 2];
       const py = this.prevPos[i * 2 + 1];
       const speed = px === undefined || py === undefined || delta <= 0 ? 0 : Math.hypot(x - px, y - py) / (delta / 1000);
       moved.push(x, y);
-      if (speed > 1.2) this.stridePhase[i]! += delta * (0.6 + speed * 0.12);
-      const stride = speed > 1.2 && Math.floor(this.stridePhase[i]! / 150) % 2 === 1;
-      const team = i < 11 ? this.info.home : this.info.away;
-      const def = team.players[i % 11]!;
+      const running = speed > 1.2;
+      if (running) this.stridePhase[i]! += delta * (0.6 + speed * 0.12);
+      const step = Math.floor(this.stridePhase[i]! / 150) % 2;
       const sprite = this.sprites[i]!;
-      sprite.setTexture(playerTextureKey(team.id, def.line === 'gk', def.captain, stride));
+      sprite.setTexture(playerTextureKey(i, running));
+      sprite.setFlipX(running && step === 1);
       sprite.setPosition(sx, sy + 1);
       sprite.setDepth(sy);
 
+      const team = i < 11 ? this.info.home : this.info.away;
+      const def = team.players[i % 11]!;
+      let head = sy - SPRITE_H - 2;
       if (def.captain) {
-        // Small marker above the captain's head.
-        over.fillStyle(0xffd23f, 1);
-        over.fillRect(sx - 2, sy - SPRITE_H - 4, 5, 1);
-        over.fillRect(sx - 1, sy - SPRITE_H - 3, 3, 1);
-        over.fillRect(sx, sy - SPRITE_H - 2, 1, 1);
+        over.fillStyle(GOLD, 1);
+        over.fillRect(sx - 2, head - 2, 5, 1);
+        over.fillRect(sx - 1, head - 1, 3, 1);
+        over.fillRect(sx, head, 1, 1);
+        head -= 4;
       }
+      if (i === owner) this.label(over, `${def.number} ${pixelSafe(def.name, 11)}`, sx, head - 6, CREAM);
     }
     this.prevPos = moved;
 
@@ -289,19 +373,80 @@ export class PitchScene extends Phaser.Scene {
     this.flashes = this.flashes.filter((f) => now - f.startMs < 900);
     for (const f of this.flashes) {
       const k = (now - f.startMs) / 900;
-      const x = mix(a.players[f.idx * 2]!, b.players[f.idx * 2]!);
-      const y = mix(a.players[f.idx * 2 + 1]!, b.players[f.idx * 2 + 1]!);
-      const s = this.proj.toScreen(x, y);
+      const s = P.toScreen(mix(a.players[f.idx * 2]!, b.players[f.idx * 2]!), mix(a.players[f.idx * 2 + 1]!, b.players[f.idx * 2 + 1]!));
       under.lineStyle(1, 0xffe27a, 1 - k);
       under.strokeEllipse(Math.round(s.x) + 0.5, Math.round(s.y) + 0.5, 12 + k * 22, 5 + k * 10);
     }
 
-    const bs = this.proj.toScreen(mix(a.ball[0], b.ball[0]), mix(a.ball[1], b.ball[1]));
-    const bx = Math.round(bs.x);
-    const by = Math.round(bs.y);
+    // Ball: shadow stays on the grass, the ball rises with its height.
+    const bx = mix(a.ball[0], b.ball[0]);
+    const by = mix(a.ball[1], b.ball[1]);
+    const bz = mix(a.ball[3] ?? 0, b.ball[3] ?? 0);
+    const ground = P.toScreen(bx, by);
+    const air = P.toScreen(bx, by, bz);
+    const gx = Math.round(ground.x);
+    const gy = Math.round(ground.y);
+    const ax = Math.round(air.x);
+    const ay = Math.round(air.y);
     under.fillStyle(0x0b2414, 0.6);
-    under.fillRect(bx - 2, by, 4, 2);
-    this.ball.setPosition(bx, by);
-    this.ball.setDepth(by + 0.5);
+    under.fillRect(gx - 2, gy, 4, 2);
+    if (owner < 0 && newest.phase === 'live') {
+      this.trail.push({ x: ax, y: ay });
+      if (this.trail.length > 7) this.trail.shift();
+    } else this.trail = [];
+    this.trail.forEach((p, i) => {
+      over.fillStyle(0xffffff, 0.08 + (i / this.trail.length) * 0.3);
+      over.fillRect(p.x, p.y - 1, 1, 1);
+    });
+    this.ball.setPosition(ax, ay);
+    this.ball.setDepth(gy + 0.5);
+
+    // Ping pins and names, above the players.
+    for (const p of this.pings) {
+      const age = now - p.startMs;
+      const s = P.toScreen(p.x, p.y);
+      const sx = Math.round(s.x);
+      const sy = Math.round(s.y);
+      const bob = Math.round(Math.sin(age / 180) * 1.5);
+      over.fillStyle(INK, 1);
+      over.fillRect(sx - 1, sy - 13 + bob, 3, 13 - bob);
+      over.fillRect(sx - 3, sy - 17 + bob, 7, 6);
+      over.fillStyle(p.color, 1);
+      over.fillRect(sx, sy - 12 + bob, 1, 12 - bob);
+      over.fillRect(sx - 2, sy - 16 + bob, 5, 4);
+      if (p.name) this.label(over, p.name, sx, sy - 27 + bob, p.color);
+    }
+
+    // Banners (goal, save, new instruction).
+    this.banners = this.banners.filter((bn) => now - bn.startMs < bn.durMs);
+    for (const bn of this.banners) {
+      const age = now - bn.startMs;
+      if (bn.blink && age < 1400 && Math.floor(age / 140) % 2 === 1) continue;
+      const widths = bn.lines.map((l) => textWidth(l.text, l.scale));
+      const boxW = Math.max(...widths) + 12;
+      const boxH = bn.lines.reduce((sum, l) => sum + l.scale * 5 + 4, 0) + 6;
+      const x = Math.round(Phaser.Math.Clamp(bn.x - boxW / 2, 2, P.viewW - boxW - 2));
+      const y = Math.round(Phaser.Math.Clamp(bn.y - boxH / 2, 2, P.viewH - boxH - 2));
+      over.fillStyle(INK, 0.88);
+      over.fillRect(x, y, boxW, boxH);
+      over.fillStyle(bn.lines[0]!.color, 1);
+      over.fillRect(x, y, boxW, 1);
+      over.fillRect(x, y + boxH - 1, boxW, 1);
+      let ty = y + 5;
+      bn.lines.forEach((l, i) => {
+        this.text(over, l.text, x + (boxW - widths[i]!) / 2, ty, l.scale, l.color);
+        ty += l.scale * 5 + 4;
+      });
+    }
+  }
+
+  /** A dashed line across the pitch at a fixed x. */
+  private dashes(g: Phaser.GameObjects.Graphics, x: number, color: number, alpha: number): void {
+    g.fillStyle(color, alpha);
+    for (let y = 0; y < W; y += 3) {
+      const p0 = this.proj.toScreen(x, y);
+      const p1 = this.proj.toScreen(x, Math.min(W, y + 1.5));
+      g.fillRect(Math.round(p0.x), Math.round(p0.y), 1, Math.max(1, Math.round(p1.y - p0.y)));
+    }
   }
 }

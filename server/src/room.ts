@@ -3,11 +3,15 @@ import {
   ACTIONS,
   MAX_MEMBERS,
   MIN_VOTERS,
+  PING_MIN_INTERVAL_MS,
+  PITCH_LENGTH,
+  PITCH_WIDTH,
   TICKS_PER_SECOND,
   cleanName,
   formatClock,
   type ActionId,
   type ActiveInstructionView,
+  type CalloutView,
   type ClientMessage,
   type ErrorCode,
   type LogEntry,
@@ -15,6 +19,7 @@ import {
   type MatchFrame,
   type MatchStatic,
   type MemberView,
+  type PingView,
   type RoomView,
   type TeamId,
   type TeamView,
@@ -33,6 +38,8 @@ export interface Member {
   token: string;
   name: string;
   connected: boolean;
+  seat: number;
+  lastPingMs: number;
 }
 
 export class RoomError extends Error {
@@ -48,6 +55,8 @@ export interface RoomListener {
   /** Membership, ballot, instruction or log changed. */
   roomChanged(): void;
   frame(frame: MatchFrame): void;
+  ping(ping: PingView): void;
+  callout(callout: CalloutView): void;
 }
 
 /**
@@ -99,6 +108,8 @@ export class Room {
       token: randomBytes(24).toString('base64url'),
       name,
       connected: false,
+      seat: this.members.length,
+      lastPingMs: 0,
     };
     this.members.push(member);
     this.addLog('room', `${name} joined the board.`);
@@ -138,6 +149,8 @@ export class Room {
         return this.kickOff(member, nowMs);
       case 'restart_passage':
         return this.restart(member);
+      case 'ping':
+        return this.ping(member, msg.x, msg.y, nowMs);
       case 'propose':
         return this.propose(member, msg.actionId, nowMs);
       case 'vote':
@@ -167,6 +180,15 @@ export class Room {
     this.addLog('match', `${member.name} reset the passage.`);
     this.emitFrame();
     this.listener?.roomChanged();
+  }
+
+  /** Point at a spot on the pitch. Routine, individual, and never stored. */
+  private ping(member: Member, x: number, y: number, nowMs: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RoomError('bad_request', 'Bad pitch position.');
+    if (nowMs - member.lastPingMs < PING_MIN_INTERVAL_MS) return; // too fast: drop quietly
+    member.lastPingMs = nowMs;
+    const clampTo = (v: number, max: number) => Math.round(Math.min(max, Math.max(0, v)) * 10) / 10;
+    this.listener?.ping({ memberId: member.id, seat: member.seat, x: clampTo(x, PITCH_LENGTH), y: clampTo(y, PITCH_WIDTH) });
   }
 
   private propose(member: Member, actionId: ActionId, nowMs: number): void {
@@ -272,7 +294,11 @@ export class Room {
         if (e.type === 'goal') {
           const team = e.team === 'home' ? this.def.home : this.def.away;
           this.addLog('goal', `Goal for ${team.name}: ${playerDef(this.def, e.scorer).name}. ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
+          this.listener?.callout({ kind: 'goal', team: e.team, player: e.scorer, run: this.run, tick: e.tick });
           changed = true;
+        } else if (e.type === 'shotEnd' && e.outcome !== 'goal') {
+          const team: TeamId = e.by < 11 ? 'home' : 'away';
+          this.listener?.callout({ kind: e.outcome, team, player: e.by, run: this.run, tick: e.tick });
         } else if (e.type === 'finished') {
           this.addLog('match', 'The passage has ended.');
           changed = true;
@@ -305,7 +331,7 @@ export class Room {
   }
 
   view(nowMs: number): RoomView {
-    const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected }));
+    const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, seat: m.seat }));
     return {
       code: this.code,
       members,

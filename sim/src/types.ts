@@ -112,6 +112,7 @@ export type TurnoverCause = 'interception' | 'tackle' | 'loose' | 'save' | 'rest
 export type SimEvent =
   | { type: 'pass'; tick: number; from: number; to: number; through: boolean }
   | { type: 'shot'; tick: number; by: number; outcome: ShotOutcome }
+  | { type: 'shotEnd'; tick: number; by: number; outcome: ShotOutcome }
   | { type: 'goal'; tick: number; team: TeamId; scorer: number }
   | { type: 'turnover'; tick: number; to: TeamId; by: number; via: TurnoverCause }
   | { type: 'adopted'; tick: number; player: number; lineHeight: LineHeight }

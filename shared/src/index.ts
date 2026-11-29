@@ -87,7 +87,29 @@ export interface MemberView {
   id: string;
   name: string;
   connected: boolean;
+  /** 0..3 in join order. Decides the member's colour and portrait everywhere. */
+  seat: number;
 }
+
+/** A member pointing at a spot on the pitch for everyone to see. Not stored. */
+export interface PingView {
+  memberId: string;
+  seat: number;
+  x: number;
+  y: number;
+}
+
+/** A moment worth announcing over the pitch. Not stored; the record keeps goals. */
+export interface CalloutView {
+  kind: 'goal' | 'save' | 'wide';
+  team: TeamId;
+  /** Index into the frame's player order (0..21). */
+  player: number;
+  run: number;
+  tick: number;
+}
+
+export const PING_MIN_INTERVAL_MS = 400;
 
 export type LogKind = 'room' | 'vote' | 'tactic' | 'goal' | 'match';
 
@@ -170,8 +192,8 @@ export interface MatchFrame {
   clockSec: number;
   score: [home: number, away: number];
   possession: TeamId;
-  /** [x, y, ownerIndex] — ownerIndex is -1 when nobody has the ball. */
-  ball: [number, number, number];
+  /** [x, y, ownerIndex, height] — ownerIndex is -1 when nobody has the ball; height in metres. */
+  ball: [number, number, number, number];
   /** Flat [x0, y0, x1, y1, ...]: 11 home players then 11 away players. */
   players: number[];
   lineHeight: LineHeight;
@@ -187,6 +209,7 @@ export type ClientMessage =
   | { type: 'resume'; code: string; memberId: string; token: string }
   | { type: 'kick_off' }
   | { type: 'restart_passage' }
+  | { type: 'ping'; x: number; y: number }
   | { type: 'propose'; actionId: ActionId }
   | { type: 'vote'; ballotId: string; choice: VoteChoice };
 
@@ -209,6 +232,8 @@ export type ServerMessage =
     }
   | { type: 'room'; room: RoomView }
   | { type: 'frame'; frame: MatchFrame }
+  | { type: 'ping'; ping: PingView }
+  | { type: 'callout'; callout: CalloutView }
   | { type: 'error'; code: ErrorCode; message: string };
 
 /** WebSocket close code used when the same member connects from another tab. */

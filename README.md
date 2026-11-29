@@ -29,7 +29,7 @@ reports.
 | `npm test` | Simulation, club, voting, room, restart and WebSocket tests |
 | `npm run typecheck` | Type-check every package |
 | `npm run build` then `npm start` | Build the client and serve everything from one port (`PORT`, default 8787) |
-| `npm run sim:balance` | Developer tool: play both fixtures with every back pair, line and training focus on paired seeds, and write `docs/balance-report.md` |
+| `npm run sim:balance` | Developer tool: play both fixtures with every back pair, plan and training focus on paired seeds, and write `docs/balance-report.md` (scoring and conceding apart, results from a given scoreline, paired intervals) |
 
 Saves are written to `data/saves.db` (set `DATA_DIR` to move it). A room comes
 back from its save when a member returns after a server restart.
@@ -40,7 +40,8 @@ in `server/test/fixtures/` and every later version must keep opening them.
 
 For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
 the meeting, the spells and the club day, for example
-`FC_PASSAGE_SEC=60 npm run dev`.
+`FC_PASSAGE_SEC=60 npm run dev`. `FC_SEED_TUESDAY` and `FC_SEED_SATURDAY` play
+a match nobody has seen before, for blind tests.
 
 For a private deployment, run `npm run build` and `npm start` behind any HTTPS
 proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
@@ -57,8 +58,13 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    player a start are separate votes. The board can also call the deadline early.
 3. **After the deadline.** Unaccepted offers are gone. The club the board
    really wanted to buy from gives its answer, which is not known before.
-4. **The match.** The eleven follows from the decisions. The board can vote
-   live to drop or push the defensive line, and anyone can point at the pitch.
+4. **Tuesday's match.** The eleven follows from the decisions. Castleton
+   press our defenders when we build up, and the live vote is how to get out:
+   *play through the press* (keep the ball when it works, lose it near our own
+   goal when it does not) or *go over the press* (skip it, and fight for the
+   header and what drops). The panel beside the TV shows both plans, one
+   sentence on what each changes, and which is in force. Anyone can point at
+   the pitch.
 5. **The review.** One column is what the votes caused (who was sold, who
    played, what was instructed, and who proposed it). The other is what then
    happened, as counts, with no claim about why. The match's key moments can be
@@ -69,13 +75,19 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    defence or playing out), and hand in the team sheet. A promise coming due
    shows its exact terms in every vote that affects it, and keeping or breaking
    it is recorded with the player's response.
-   Before anyone talks, each member lodges a private, non-binding view of
-   Saturday's centre-backs and training. Voting waits for it (up to a minute).
-   Nobody sees another member's view until the team sheet is in; the final
-   review then sets each view against what the board did.
+   Before anyone talks, each member is asked for a private, non-binding view
+   of Saturday's centre-backs and training. "No preference" is one click and
+   counts as an answer. Voting opens when everyone in the room has answered,
+   or after a minute whatever happens (the panel counts it down); a seat that
+   is idle or has dropped out holds nobody up. Nobody sees another member's
+   view until the team sheet is in; the final review then sets each view
+   against what the board did.
 7. **Saturday.** Northgate sit deep and leave two quick forwards on halfway.
    Pace at the back and where the line stands when we lose the ball matter far
-   more than they did on Tuesday.
+   more than they did on Tuesday. The live vote here is the shape: *push up
+   and press* (high line, full-backs forward, win it back early) or *drop into
+   a block* (deep line, full-backs home, no high press). Each name says
+   everything the plan changes.
 8. **Monday.** A loan offer arrives for the academy centre-back. The
    development lead has spoken to him, and what he says depends on the week:
    promised and played, promised and left out, or never promised. Either vote
@@ -90,7 +102,8 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 | `scenario/` | Versioned JSON content: the club, the squad, the bid and the deals |
 | `server/` | Rooms, the club's books, ballots, reports, saves and event order |
 | `client/` | React UI and the Phaser pixel-art pitch |
-| `playtest/` | Scripted four-person session for checking a build |
+| `playtest/` | Scripted sessions for checking a build, and a remote control for playing two seats by hand |
+| `docs/` | The balance report and kept playtest records |
 
 The server owns the truth. Browsers send intentions and render confirmed
 state.
@@ -124,7 +137,7 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
   plays. A team sheet handed in without the promised player breaks the promise.
 - Decisions, votes, promises, private views, money, both elevens, both matches
   and whatever stage is in progress are saved, and survive a server restart.
-- Saves carry a format version (currently 3) and are migrated one step at a
+- Saves carry a format version (currently 4) and are migrated one step at a
   time when loaded (`server/src/saves.ts`). A save that cannot be brought
   forward is refused with a message the player can read.
 - Each match records the engine version it was played under. Its numbers are
@@ -132,10 +145,15 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
 
 ## Watching the match
 
-Our two centre-backs carry their names on the pitch, and each header or race
-they win or lose is captioned where it happens and listed beside the TV. This
-came out of a blind test: watching Tuesday from the pitch alone, with no
-review, was not enough to form a view on Saturday's eleven.
+Our two centre-backs carry their names on the pitch. Each header or race they
+win or lose, each ball lost in our own half to a press, and each header our
+forwards contest is captioned where it happens and listed beside the TV. The
+same captions appear again, at the same moments, when a moment is replayed.
+A ball in behind is described by the side it went down ("on Brennan's side"),
+not as his mistake: the replay is there to judge that. This came out of blind
+tests: watching Tuesday from the pitch alone was not enough to form a view on
+Saturday's eleven, and a caption that named a defender turned out, on replay,
+to be about space a full-back had left.
 
 ## What the football models
 
@@ -145,9 +163,14 @@ A high line commits the full-backs forward and presses to win the ball back
 early: that is where its extra chances come from, and what a deep line or a
 week of rest-defence training gives up. `docs/balance-report.md` has the
 numbers. A centre-back's pace, heading and organisation each change something you can
-see and count, including how often a ball is played in behind into his channel
-and how often he loses that race. A counter-attacking opponent keeps its
-forwards on halfway. Tired legs cost pace. There are no fouls, corners or
+see and count, including how often a ball is played in behind on his side
+and how often the runner gets there first. A counter-attacking opponent keeps
+its forwards on halfway. A pressing opponent steps its whole block up while we
+build in our own half and bites harder in the tackle; midfielders the ball
+has gone past are slow to get back. Everyone who played on Tuesday carries a
+little of it into Saturday, older legs more; a recovery week gives most of it
+back. A goalkeeper holding the ball in his own area cannot be tackled. There
+are no fouls, corners or
 substitutions, and offside is handled by players not passing to a teammate in
 an offside position.
 
@@ -177,6 +200,18 @@ runs cannot be mixed up.
 node playtest/two-seats.cjs
 ```
 
+`playtest/live-seats.cjs` decides nothing. It holds two seats open, records
+each screen, and takes commands over a local port (read the screen, look at
+the TV as the match plays, click, choose, make a note), so a person or an
+agent can play both seats by hand with the clocks running. Every command goes
+into a timeline. Kept runs are in `docs/playtests/`; `docs/playtests/XUSD/` is
+one whole week at normal speed, with both screens recorded, the notes written
+before each decision, and what the run found.
+
+```bash
+BASE=http://localhost:8787 node playtest/live-seats.cjs
+```
+
 Both need a running server and Playwright with Chromium available; Playwright
 is not installed by `npm install`.
 
@@ -188,3 +223,5 @@ is not installed by `npm install`.
   but nothing reads it yet.
 - The walkable boardroom and voice.
 - Private replay tools for the analyst beyond the two authored clip searches.
+- Any count or caption for a centre-back being run at and beaten with the ball
+  (a recorded run conceded exactly that way and the review could not say so).

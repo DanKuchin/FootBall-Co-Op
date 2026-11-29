@@ -168,15 +168,17 @@ const check = (name, ok, detail = '') => {
   const canvas = await cy.page.locator('.pitch-canvas canvas').boundingBox();
   await cy.page.mouse.click(canvas.x + canvas.width * 0.38, canvas.y + canvas.height * 0.6);
   await sleep(600);
-  await propose(ben, 'Propose: Drop defensive line');
+  check('Tuesday offers the build-up decision, with what each plan changes', /play through the press[\s\S]*go over the press/i.test(await ben.page.getByTestId('plans').innerText()) && /play through the press/i.test(await ben.page.getByTestId('plan').innerText()));
+  await propose(ben, 'Propose: Go over the press');
   await cy.page.getByTestId('ballot').waitFor();
   await shot(cy, '10-cy-live-vote.png');
   await cy.page.keyboard.press('y');
   await vote(di, 'yes');
-  await ana.page.waitForFunction(() => window.__fc.getState().room.instruction.lineHeight === 'deep');
-  say('Drop defensive line passes 3 of 4');
+  await ana.page.waitForFunction(() => window.__fc.getState().room.instruction.buildup === 'long');
+  say('Go over the press passes 3 of 4');
   await sleep(2500);
-  await shot(ana, '11-ana-line-dropping.png');
+  check('the plan panel shows the new plan as current', /go over the press/i.test(await ana.page.getByTestId('plan').innerText()));
+  await shot(ana, '11-ana-going-long.png');
 
   await di.page.getByTestId('review').waitFor({ timeout: 400000 });
   say('The first match ends');
@@ -211,8 +213,15 @@ const check = (name, ok, detail = '') => {
   // Everyone lodges their own view before the board talks.
   check('voting is held until every seat has lodged its own view', (await room(di)).proposals.every((p) => !p.available));
   const views = [['Hallam + Reyes', 'restDefence'], ['Hallam + Brennan', 'buildup'], ['Hallam + Brennan', 'restDefence'], ['Hallam + Reyes', '']];
-  const labelFor = { 'Hallam + Reyes': null, 'Hallam + Brennan': null };
+  check('the wait for own views has a visible end', /in \d+ seconds whatever happens/.test(await di.page.getByTestId('own-view-deadline').innerText()));
   for (const [i, p] of everyone.entries()) {
+    if (i === 3) {
+      // Di has no view and says so in one click.
+      await p.page.getByTestId('no-preference').click();
+      await p.page.getByTestId('own-view-lodged').waitFor();
+      check('"no preference" is an answer', /no preference/i.test(await p.page.getByTestId('own-view-lodged').innerText()));
+      continue;
+    }
     const want = views[i][0].replace('Hallam', 'Maddox'); // Hallam was sold in this run
     const options = await p.page.getByLabel('Centre-backs').locator('option').allInnerTexts();
     const pick = options.find((o) => o.split(' + ').sort().join() === want.split(' + ').sort().join()) || options[1];
@@ -257,6 +266,7 @@ const check = (name, ok, detail = '') => {
   await ana.page.getByRole('button', { name: 'Kick off' }).click();
   say('Ana kicks off against Northgate');
   await sleep(9000);
+  check('Saturday offers the shape decision under its honest names', /push up and press/i.test(await cy.page.getByTestId('plan').innerText()) && (await cy.page.getByRole('button', { name: 'Propose: Drop into a block' }).isVisible()));
   await shot(cy, '19-cy-saturday-live.png');
   await di.page.getByTestId('review').waitFor({ timeout: 400000 });
   say('The second match ends');

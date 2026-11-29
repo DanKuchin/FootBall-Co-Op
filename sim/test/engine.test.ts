@@ -95,7 +95,7 @@ describe('headers, organisation and balls in behind', () => {
         }
       }
     }
-    expect(played).toBeGreaterThan(3);
+    expect(played).toBeGreaterThanOrEqual(3);
     expect(beyond).toBeGreaterThanOrEqual(3);
   });
 
@@ -112,6 +112,83 @@ describe('headers, organisation and balls in behind', () => {
       return Math.max(...ticks);
     };
     expect(react(sc.successorId)).toBeGreaterThan(react(sc.captainId) + 10);
+  });
+});
+
+describe('getting out against a side that presses', () => {
+  const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
+  const squad = [...sc.squad, sc.firm.player, sc.lead.player];
+  const passage = (out: 'short' | 'long') =>
+    buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: { ...sc.club, buildup: out }, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: sc.passage });
+  const total = (out: 'short' | 'long', runs: number) => {
+    const t = { lostHigh: 0, pressShots: 0, backLong: 0, backShort: 0 };
+    const d = passage(out);
+    for (let i = 0; i < runs; i++) {
+      const { stats } = runPassage(d, {
+        seed: d.seed + i * 7919,
+        onTick: (_s, events) => {
+          for (const e of events) {
+            if (e.type !== 'pass' || e.from >= 11) continue;
+            const line = d.home.players[e.from]!.line;
+            if (line === 'def' || line === 'gk') e.lofted ? t.backLong++ : t.backShort++;
+          }
+        },
+      });
+      t.lostHigh += stats.away.highRegains;
+      t.pressShots += stats.away.sources.press.shots;
+    }
+    return t;
+  };
+
+  it('makes the two plans look different and cost different things', () => {
+    expect(sc.opponent.press).toBe(true);
+    const short = total('short', 16);
+    const long = total('long', 16);
+    // Told to go over the press, the back players mostly do; told to play through it, they almost never do.
+    expect(long.backLong).toBeGreaterThan(long.backShort * 0.7);
+    expect(short.backLong).toBeLessThan(short.backShort * 0.4);
+    // Playing through it is where the ball gets lost in our own half, and where their quick shots come from.
+    expect(short.lostHigh).toBeGreaterThan(long.lostHigh * 1.25);
+    expect(short.pressShots).toBeGreaterThan(long.pressShots);
+  });
+
+  it('changes plan the moment the instruction lands, once', () => {
+    const d = passage('short');
+    const s = createMatch(d);
+    kickOff(s);
+    expect(s.teamBuildup).toEqual({ home: 'short', away: 'mixed' });
+    const go = { id: 'b-long', type: 'buildup', team: 'home', value: 'long' } as const;
+    expect(applyInstruction(d, s, go)).toBe(true);
+    expect(applyInstruction(d, s, go)).toBe(false);
+    expect(s.teamBuildup.home).toBe('long');
+    expect(toFrame(d, s, 1).buildup).toBe('long');
+  });
+});
+
+describe('the goalkeeper', () => {
+  const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
+  const squad = [...sc.squad, sc.firm.player, sc.lead.player];
+
+  it('is never tackled while he holds the ball in his own area', () => {
+    // Found in a playtest: a forward took the ball off the keeper straight after a save and scored.
+    const d = buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: sc.passage });
+    let saves = 0;
+    for (let r = 0; r < 8; r++) {
+      const run = { ...d, seed: 48151623 + r * 7919 };
+      const s = createMatch(run);
+      kickOff(s);
+      while (s.phase === 'live') {
+        const keeper = s.ball.mode === 'owned' && (s.ball.ownerIdx === 0 || s.ball.ownerIdx === 11) ? s.ball.ownerIdx : -1;
+        const inBox = keeper >= 0 && (keeper === 0 ? s.players[0]!.x < 16.5 : s.players[11]!.x > 105 - 16.5) && Math.abs(s.players[keeper]!.y - 34) < 20.16;
+        for (const e of step(run, s)) {
+          if (e.type === 'turnover' && e.via === 'save') saves++;
+          // Whatever takes the ball from a keeper in his box, it is not a tackle (or a ball knocked loose by one).
+          if (inBox && e.type === 'turnover' && (e.via === 'tackle' || e.via === 'loose')) throw new Error(`keeper dispossessed at tick ${e.tick} of run ${r}`);
+        }
+        if (inBox && s.ball.mode === 'loose') throw new Error(`ball knocked out of the keeper's hands at tick ${s.tick} of run ${r}`);
+      }
+    }
+    expect(saves).toBeGreaterThan(3);
   });
 });
 

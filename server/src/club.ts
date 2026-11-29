@@ -228,7 +228,8 @@ export function passageFor(
     id: sc.id,
     version: sc.version,
     title: two ? sc.fixtureTwo.title : sc.title,
-    club: sc.club,
+    // How to build up is Tuesday's instruction, against a side that presses. Nobody has told the team anything for Saturday.
+    club: two ? { ...sc.club, buildup: undefined } : sc.club,
     squad: [...sc.squad, sc.firm.player, sc.lead.player],
     baseXi: sc.xi,
     xi,

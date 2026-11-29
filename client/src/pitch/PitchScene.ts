@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {
+  BUILDUP_LABEL,
   LINE_HEIGHT_LABEL,
   PITCH_LENGTH as L,
   PITCH_WIDTH as W,
@@ -73,6 +74,7 @@ export class PitchScene extends Phaser.Scene {
   private lastAdopted = -1;
   private lastRun = -1;
   private lastLineHeight = '';
+  private lastBuildup = '';
   private lineX = 0;
   private ghost: { x: number; startMs: number } | null = null;
   private flashes: Flash[] = [];
@@ -137,6 +139,7 @@ export class PitchScene extends Phaser.Scene {
       this.lastRun = frame.run;
       this.lastAdopted = frame.adopted;
       this.lastLineHeight = frame.lineHeight;
+      this.lastBuildup = frame.buildup;
       this.tickEstimate = frame.tick;
       this.prevPos = [];
     }
@@ -151,14 +154,16 @@ export class PitchScene extends Phaser.Scene {
     if (Math.abs(diff) > 8 || frame.phase !== 'live') this.tickEstimate = frame.tick;
     else this.tickEstimate += diff * 0.12;
 
-    if (frame.lineHeight !== this.lastLineHeight) {
+    if (frame.lineHeight !== this.lastLineHeight || frame.buildup !== this.lastBuildup) {
       // A new instruction: remember where the line stood, and say what was sent.
+      const shape = frame.lineHeight !== this.lastLineHeight;
       this.lastLineHeight = frame.lineHeight;
+      this.lastBuildup = frame.buildup;
       this.lastAdopted = frame.adopted;
-      this.ghost = { x: this.lineX, startMs: this.time.now };
+      if (shape) this.ghost = { x: this.lineX, startMs: this.time.now };
       this.banners.push({
         lines: [
-          { text: LINE_HEIGHT_LABEL[frame.lineHeight], scale: 3, color: GOLD },
+          { text: shape ? LINE_HEIGHT_LABEL[frame.lineHeight] : BUILDUP_LABEL[frame.buildup], scale: 3, color: GOLD },
           { text: 'INSTRUCTION SENT TO THE PLAYERS', scale: 1, color: CREAM },
         ],
         startMs: this.time.now,

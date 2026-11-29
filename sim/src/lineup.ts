@@ -1,4 +1,4 @@
-import type { KitView, LineHeight, TeamId } from '@fc/shared';
+import type { Buildup, KitView, LineHeight, TeamId } from '@fc/shared';
 import type { PassageDef, PlayerDef, TeamDef } from './types';
 
 // Turning a club's squad and the board's choices into the eleven that plays.
@@ -23,6 +23,8 @@ export interface ClubSheet {
   shortName: string;
   kit: KitView;
   lineHeight: LineHeight;
+  /** How the side plays out from the back by default. */
+  buildup?: Buildup;
 }
 
 /**
@@ -69,7 +71,7 @@ export function buildPassage(opts: {
     version: opts.version,
     title: opts.title,
     ...opts.passage,
-    home: { name: opts.club.name, shortName: opts.club.shortName, kit: opts.club.kit, lineHeight: opts.club.lineHeight, ...opts.training, players },
+    home: { name: opts.club.name, shortName: opts.club.shortName, kit: opts.club.kit, lineHeight: opts.club.lineHeight, buildup: opts.club.buildup, ...opts.training, players },
     away: opts.opponent,
   };
 }
@@ -157,4 +159,17 @@ export function hostEleven(name: string, shortName: string, player: PlayerDef): 
       avg(10, 'fwd', 40),
     ],
   };
+}
+
+/** How fatigue is worked out. Kept in one place so the game and the balance report cannot disagree. */
+export const LEGS = { base: 0.02, fromAge: 29, perYear: 0.012, cap: 0.1, recoveryShare: 0.75 };
+
+/**
+ * How much of his pace a player is missing after a match: older legs that
+ * ran more carry more of it. `load` is his distance relative to the team's
+ * average (1 = average).
+ */
+export function legCost(age: number, load = 1): number {
+  // Everybody who played carries a little of it; the years add the rest.
+  return Math.min(LEGS.cap, (LEGS.base + Math.max(0, age - LEGS.fromAge) * LEGS.perYear) * Math.min(1.15, Math.max(0.85, load)));
 }

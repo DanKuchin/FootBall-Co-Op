@@ -28,7 +28,7 @@ export const DT = 1 / TICKS_PER_SECOND;
  * Bump when a change makes the same seed play out differently. A match
  * recorded under another version can still be reported on, but not replayed.
  */
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 4;
 const secs = (s: number) => Math.round(s * TICKS_PER_SECOND);
 
 interface LineParams {
@@ -57,6 +57,13 @@ export const LINE_PARAMS: Record<LineHeight, LineParams> = {
 };
 
 // ------------------------------------------------------------------ helpers
+
+/**
+ * A side that presses the build-up (TeamDef.press) steps its block up while the ball is in the other half:
+ * the back line by `line` metres and the midfield by a further `mid`, starting once the ball is past `from`.
+ * Tighter on the short pass; more grass behind the midfield for whoever plays through it.
+ */
+export const PRESS = { from: 54, line: 2, mid: 10, beatenEffort: 0.45, bite: 1.05 };
 
 export const teamOf = (idx: number): TeamId => (idx < 11 ? 'home' : 'away');
 const other = (t: TeamId): TeamId => (t === 'home' ? 'away' : 'home');
@@ -204,6 +211,7 @@ export function createMatch(def: PassageDef): MatchState {
       noTouchUntilTick: 0,
     },
     teamLine: { home: def.home.lineHeight, away: def.away.lineHeight },
+    teamBuildup: { home: def.home.buildup ?? 'mixed', away: def.away.buildup ?? 'mixed' },
     pressers: [-1, -1],
     decisionAtTick: secs(1.2),
     restart: null,
@@ -259,6 +267,11 @@ export function kickOff(s: MatchState): boolean {
 export function applyInstruction(def: PassageDef, s: MatchState, ins: SimInstruction): boolean {
   if (s.appliedInstructionIds.includes(ins.id)) return false;
   s.appliedInstructionIds.push(ins.id);
+  if (ins.type === 'buildup') {
+    // A word to the keeper and the defenders: it takes hold at once.
+    s.teamBuildup[ins.team] = ins.value;
+    return true;
+  }
   s.teamLine[ins.team] = ins.value;
   const base = teamStart(ins.team);
   for (let i = base; i < base + 11; i++) {
@@ -298,7 +311,7 @@ export function step(def: PassageDef, s: MatchState): SimEvent[] {
     updateRestart(s, ev);
   } else {
     updateBall(def, s, ev);
-    if (s.ball.mode === 'owned') tryTackles(s, ev);
+    if (s.ball.mode === 'owned') tryTackles(def, s, ev);
     if (s.ball.mode === 'owned' && !s.restart) {
       const owner = s.ball.ownerIdx;
       const pressure = nearestOpponentDist(s, teamOf(owner), s.players[owner]!.x, s.players[owner]!.y);
@@ -350,7 +363,8 @@ function give(s: MatchState, idx: number, ev: SimEvent[], via: TurnoverCause, im
   const b = s.ball;
   const team = teamOf(idx);
   if (team !== s.possession) {
-    ev.push({ type: 'turnover', tick: s.tick, to: team, by: idx, via });
+    // "High" = won in the half we attack, where the other side was still building.
+    ev.push({ type: 'turnover', tick: s.tick, to: team, by: idx, from: b.lastTouchIdx, via, high: lx(team, s.players[idx]!.x) > 55 && via !== 'save' && via !== 'restart' });
     s.zoneLevel = 0;
   }
   s.possession = team;
@@ -631,20 +645,22 @@ function resolveShot(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   }
 }
 
-function tryTackles(s: MatchState, ev: SimEvent[]): void {
+function tryTackles(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const b = s.ball;
   const owner = b.ownerIdx;
   const o = s.players[owner]!;
   if (s.tick < o.immuneUntilTick) return;
   const team = teamOf(owner);
+  // A goalkeeper holding the ball in his own area has it in his hands: nobody takes it off him.
+  if (owner === gkOf(team) && inOwnBox(team, o.x, o.y)) return;
   const base = teamStart(other(team));
   for (let i = base; i < base + 11; i++) {
     const p = s.players[i]!;
     if (dist(p.x, p.y, o.x, o.y) > 1.4) continue;
     // Challenges come quicker close to goal, and from a side pushed up to win the ball back early.
     const where = lx(other(team), o.x);
-    const pressingHigh = p.lineHeight === 'high' && where > 55;
-    const rate = where < 30 ? 1.1 : pressingHigh ? 0.95 : 0.45;
+    const pressingHigh = (p.lineHeight === 'high' || !!def[other(team)].press) && where > 55;
+    const rate = where < 30 ? 1.1 : pressingHigh ? (def[other(team)].press ? PRESS.bite : 0.95) : 0.45;
     if (rnd(s) >= rate * DT) continue;
     if (rnd(s) < 0.65) {
       give(s, i, ev, 'tackle', 0.8);
@@ -718,9 +734,13 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     const tx = p.x + (q.x - p.x) * k;
     const ty = p.y + (q.y - p.y) * k;
     const nearGoal = lx(team, tx) > L - 32;
+    // Told to go over the press, the back players look long almost every time; told to play through it, hardly ever.
+    const plan = s.teamBuildup[team];
+    const fromBack = isKeeper || playerDef(def, me).line === 'def';
+    const lean = !fromBack ? 0 : plan === 'long' ? 2.6 : plan === 'short' ? -0.5 : 0;
     let score = -1;
-    if (isKeeper) score = rnd(s) < 0.55 ? 9 : -1;
-    else if (d > 30) score = 0.75 + rnd(s) * 0.6 + (pressure < 3 ? 0.4 : 0) + (nearGoal ? 0.3 : 0) + direct * 0.5;
+    if (isKeeper) score = rnd(s) < (plan === 'long' ? 0.92 : plan === 'short' ? 0.12 : 0.55) ? 9 : -1;
+    else if (d > (plan === 'long' && fromBack ? 22 : 30)) score = 0.75 + lean + rnd(s) * 0.6 + (pressure < 3 ? 0.4 : 0) + (nearGoal ? 0.3 : 0) + direct * 0.5;
     if (score > 0) options.push({ kind: 'pass', score, to: targetMan, x: tx, y: ty, through: false, speed: 23, loft: true });
   }
 
@@ -775,6 +795,8 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
       // A side that has worked on playing out turns down the pass that might be cut out.
       if (lane < 3.2) score -= (1 - (def[team].passError ?? 1)) * 1.6;
       if (isKeeper) score += 0.3;
+      // Told to play through the press, the back players keep it short rather than clip it into midfield.
+      if (d > 28 && s.teamBuildup[team] === 'short' && (isKeeper || playerDef(def, me).line === 'def')) score -= 0.8;
       options.push({ kind: 'pass', score, to: j, x: rx, y: ry, through: false, speed: clamp(9 + d * 0.5, 11, 23) });
     }
 
@@ -916,6 +938,8 @@ export function shapeTarget(def: PassageDef, s: MatchState, idx: number): Target
   const bx = lx(team, s.ball.x);
   const by = ly(team, s.ball.y);
   const inPoss = s.possession === team;
+  // 0..1: how far a pressing side has stepped up. Full once the ball is well inside the other half.
+  const pressPush = !inPoss && def[team].press ? clamp((bx - PRESS.from) / 10, 0, 1) : 0;
 
   let line: number;
   if (inPoss) {
@@ -926,6 +950,8 @@ export function shapeTarget(def: PassageDef, s: MatchState, idx: number): Target
     // A side drilled in rest defence does not step back up the moment the ball is lost.
     const cover = def[team].restDefence ? 9 : 0;
     line = P.min + (P.max - cover - P.min) * clamp((bx - P.ballLow) / (P.ballHigh - P.ballLow), 0, 1);
+    // A pressing side commits its whole block while the other side is still building in its own half.
+    line += pressPush * PRESS.line;
     // Never leave the ball behind you: get goal-side.
     if (bx < line + 3 && s.tick >= s.reactFromTick) line = Math.max(6, bx - 3);
   }
@@ -944,7 +970,7 @@ export function shapeTarget(def: PassageDef, s: MatchState, idx: number): Target
   // That is where the extra chances come from, and it is what a side guarding the break gives up.
   const overlap = inPoss && p.lineHeight === 'high' && !def[team].restDefence;
   if (d.line === 'def' && overlap && Math.abs(d.y - W / 2) > 20) x = line + P.gapMid - 1;
-  if (d.line === 'mid') x = line + P.gapMid + (inPoss ? (Math.abs(d.y - W / 2) > 20 ? 10 : 4) + (overlap ? 3 : 0) : 0);
+  if (d.line === 'mid') x = line + P.gapMid + pressPush * PRESS.mid + (inPoss ? (Math.abs(d.y - W / 2) > 20 ? 10 : 4) + (overlap ? 3 : 0) : 0);
   if (d.line === 'fwd') x = line + P.gapMid + P.gapFwd + (inPoss ? 8 : 0);
   if (inPoss) {
     if (d.line === 'mid') x = Math.max(x, bx - 8);
@@ -1032,7 +1058,13 @@ function movePlayers(def: PassageDef, s: MatchState): void {
     const dy = t.y - p.y;
     const d = Math.hypot(dx, dy);
     const pace = playerDef(def, i).pace;
-    const effort = d > 8 ? Math.max(t.effort, 0.93) : t.effort;
+    let effort = d > 8 ? Math.max(t.effort, 0.93) : t.effort;
+    // The price of pressing: a midfielder or forward the ball has gone past is out of the game for a while.
+    const team = teamOf(i);
+    if (def[team].press && s.possession !== team && s.pressers[team === 'home' ? 0 : 1] !== i) {
+      const line = playerDef(def, i).line;
+      if ((line === 'mid' || line === 'fwd') && lx(team, p.x) > lx(team, b.x) + 4) effort = Math.min(effort, PRESS.beatenEffort);
+    }
     const sp = Math.min(pace * effort, d * 3.5);
     const wx = d > 0.01 ? (dx / d) * sp : 0;
     const wy = d > 0.01 ? (dy / d) * sp : 0;
@@ -1142,10 +1174,11 @@ function assignPressers(def: PassageDef, s: MatchState, targets: Target[]): void
   const gy = W / 2 - o.y;
   const gl = Math.hypot(gx, gy) || 1;
   // Jockey in midfield; get tight in our own third, or high up the pitch when the team is pushed up to press.
-  const pressing = first >= 0 && s.players[first]!.lineHeight === 'high' && carrierX > 55;
+  const pressing = first >= 0 && (s.players[first]!.lineHeight === 'high' || !!def[team].press) && carrierX > 55;
   const gap = carrierX < 36 || pressing ? 1.2 : 2.3;
   if (first >= 0) targets[first] = { x: o.x + (gx / gl) * gap, y: o.y + (gy / gl) * gap, effort: 1 };
-  if (second >= 0 && second !== first && carrierX < 34) {
+  // A second man closes in near our own goal, or anywhere in their half when we are a pressing side.
+  if (second >= 0 && second !== first && (carrierX < 34 || (!!def[team].press && carrierX > 60))) {
     targets[second] = { x: o.x + (gx / gl) * 3.5, y: o.y + (gy / gl) * 3.5, effort: 1 };
   }
 }
@@ -1169,6 +1202,7 @@ export function toFrame(def: PassageDef, s: MatchState, run: number): MatchFrame
     ball: [r1(s.ball.x), r1(s.ball.y), s.ball.mode === 'owned' ? s.ball.ownerIdx : -1, r1(ballHeight(s))],
     players,
     lineHeight: s.teamLine.home,
+    buildup: s.teamBuildup.home,
     adopted,
   };
 }

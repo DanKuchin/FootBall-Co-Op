@@ -1,0 +1,591 @@
+{
+  "code": "XUSD",
+  "started": 1795990266605,
+  "meta": {
+    "scenario": "captain-decision",
+    "scenarioVersion": 2,
+    "saveVersion": 4,
+    "engine": 3,
+    "seeds": {
+      "tuesday": 48151623,
+      "saturday": 42108642
+    },
+    "spellSec": 240,
+    "deadlineSec": 300,
+    "daySec": 240,
+    "results": [
+      "Tuesday MIL 1–2 CAS",
+      "Saturday MIL 1–1 NOR"
+    ]
+  },
+  "week": [
+    "In the meeting the board voted to: Promise Reyes a start (2–0, proposed by Ana).",
+    "Tuesday: Millfield 1–2 Castleton Athletic.",
+    "On Thursday it voted to: Start Reyes instead of Hallam (2–0, proposed by Ana); Train rest defence (2–0, proposed by Ben).",
+    "Saturday: Millfield 1–1 Northgate.",
+    "The board promised Reyes a start against Northgate. It was kept.",
+    "On Monday it voted to: Turn Fenwick Town down (2–0, proposed by Ana).",
+    "Reyes stays, and has asked for extra sessions with the defence coach.",
+    "The club ends the week with £4m in the bank and a wage bill of £395k a week."
+  ],
+  "decisions": [
+    {
+      "label": "Sell Hallam to Harbour City",
+      "passed": false,
+      "voided": false,
+      "yes": 1,
+      "no": 1,
+      "proposer": "Ana",
+      "votes": [
+        {
+          "name": "Ana",
+          "choice": "yes"
+        },
+        {
+          "name": "Ben",
+          "choice": "no"
+        }
+      ],
+      "when": "00:26"
+    },
+    {
+      "label": "Promise Reyes a start",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ana",
+      "votes": [
+        {
+          "name": "Ana",
+          "choice": "yes"
+        },
+        {
+          "name": "Ben",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:35"
+    },
+    {
+      "label": "Call the deadline now",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ben",
+      "votes": [
+        {
+          "name": "Ben",
+          "choice": "yes"
+        },
+        {
+          "name": "Ana",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:36"
+    },
+    {
+      "label": "End the meeting and go to the match",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ana",
+      "votes": [
+        {
+          "name": "Ana",
+          "choice": "yes"
+        },
+        {
+          "name": "Ben",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:51"
+    },
+    {
+      "label": "Go over the press",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ben",
+      "votes": [
+        {
+          "name": "Ben",
+          "choice": "yes"
+        },
+        {
+          "name": "Ana",
+          "choice": "yes"
+        }
+      ],
+      "when": "61:52"
+    },
+    {
+      "label": "Start Reyes instead of Hallam",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ana",
+      "votes": [
+        {
+          "name": "Ana",
+          "choice": "yes"
+        },
+        {
+          "name": "Ben",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:34"
+    },
+    {
+      "label": "Train rest defence",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ben",
+      "votes": [
+        {
+          "name": "Ben",
+          "choice": "yes"
+        },
+        {
+          "name": "Ana",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:34"
+    },
+    {
+      "label": "Hand in the team sheet",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ana",
+      "votes": [
+        {
+          "name": "Ana",
+          "choice": "yes"
+        },
+        {
+          "name": "Ben",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:34"
+    },
+    {
+      "label": "Turn Fenwick Town down",
+      "passed": true,
+      "voided": false,
+      "yes": 2,
+      "no": 0,
+      "proposer": "Ana",
+      "votes": [
+        {
+          "name": "Ana",
+          "choice": "yes"
+        },
+        {
+          "name": "Ben",
+          "choice": "yes"
+        }
+      ],
+      "when": "00:51"
+    }
+  ],
+  "timeline": [
+    {
+      "at": "00:00",
+      "seat": null,
+      "what": "RUN XUSD-1795990266605 | captain-decision v2 | save 4 | engine 3 | seeds 48151623/42108642 | spell 240s, deadline 300s, club day 240s"
+    },
+    {
+      "at": "00:07",
+      "seat": "Ana",
+      "what": "clicked \"Take Recruitment\""
+    },
+    {
+      "at": "00:07",
+      "seat": "Ana",
+      "what": "clicked \"Take Development\""
+    },
+    {
+      "at": "00:07",
+      "seat": "Ana",
+      "what": "clicked \"Open the meeting\""
+    },
+    {
+      "at": "00:22",
+      "seat": "Ana",
+      "what": "Read my six first sentences. Leaning: sell (the fee will never be better) and sign Maddox today; Reyes is too thin to be the plan. Want to hear what we lose without Hallam."
+    },
+    {
+      "at": "00:22",
+      "seat": "Ben",
+      "what": "clicked \"[data-testid=report-tac-press] summary\""
+    },
+    {
+      "at": "00:22",
+      "seat": "Ben",
+      "what": "clicked \"[data-testid=report-ana-prevents] summary\""
+    },
+    {
+      "at": "00:34",
+      "seat": "Ben",
+      "what": "Read my five first sentences and opened two. Leaning: keep him. Castleton go long to Brandt tonight and Hallam wins the first header 6 in 10; nobody has seen this back four without him. Noted for the match: they press, we start by playing through it."
+    },
+    {
+      "at": "00:34",
+      "seat": "Ana",
+      "what": "clicked \"[data-testid=report-rec-firm] button:has-text(\"Put on the table\")\""
+    },
+    {
+      "at": "00:34",
+      "seat": "Ben",
+      "what": "clicked \"[data-testid=report-ana-prevents] button:has-text(\"Put on the table\")\""
+    },
+    {
+      "at": "00:34",
+      "seat": "Ana",
+      "what": "clicked \"Sell Hallam to Harbour City\""
+    },
+    {
+      "at": "00:34",
+      "seat": "Ben",
+      "what": "looked at the screen (01-ben-sale-vote.png)"
+    },
+    {
+      "at": "00:34",
+      "seat": "Ben",
+      "what": "clicked \"Vote no\""
+    },
+    {
+      "at": "00:34",
+      "seat": "Ana",
+      "what": "clicked \"Promise Reyes a start\""
+    },
+    {
+      "at": "00:43",
+      "seat": "Ben",
+      "what": "The promise vote says Reyes starts \"the next match\". I read that as tonight; the development report said Saturday. Voting yes on the Saturday reading."
+    },
+    {
+      "at": "00:43",
+      "seat": "Ben",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "00:43",
+      "seat": "Ben",
+      "what": "clicked \"Call the deadline now\""
+    },
+    {
+      "at": "00:44",
+      "seat": "Ana",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "00:59",
+      "seat": "Ana",
+      "what": "clicked \"End the meeting and go to the match\""
+    },
+    {
+      "at": "00:59",
+      "seat": "Ben",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "01:07",
+      "seat": "Ben",
+      "what": "clicked \"Kick off\""
+    },
+    {
+      "at": "01:19",
+      "seat": "Ben",
+      "what": "watched the match from 60:00 to 60:10 (t1-ben.png)"
+    },
+    {
+      "at": "01:44",
+      "seat": "Ana",
+      "what": "watched the match from 60:24 to 60:36 (t2-ana.png)"
+    },
+    {
+      "at": "02:03",
+      "seat": "Ben",
+      "what": "watched the match from 60:44 to 60:55 (t3-ben.png)"
+    },
+    {
+      "at": "02:15",
+      "seat": "Ben",
+      "what": "60:55. Two balls lost in our half in the first ten seconds (Brennan to Brandt, Adeyemi to Sarr), neither became a shot. Since then we have played out cleanly and Dacre had a header saved. Their one chance came from a ball in behind on Soto side and Hallam losing the header after it, not from the press. Staying with playing through; one more loss near our goal and I propose going long."
+    },
+    {
+      "at": "02:26",
+      "seat": "Ana",
+      "what": "watched the match from 61:07 to 61:18 (t4-ana.png)"
+    },
+    {
+      "at": "02:46",
+      "seat": "Ben",
+      "what": "watched the match from 61:27 to 61:37 (t5-ben.png)"
+    },
+    {
+      "at": "02:58",
+      "seat": "Ben",
+      "what": "61:38. Brandt has now had two efforts from the middle of our box and a Castleton forward is standing on Pryce as he tries to play out. That is the picture the plan panel warned about. Proposing: go over the press."
+    },
+    {
+      "at": "02:58",
+      "seat": "Ben",
+      "what": "clicked \"Propose: Go over the press\""
+    },
+    {
+      "at": "02:59",
+      "seat": "Ana",
+      "what": "looked at the screen (02-ana-build-up-vote.png)"
+    },
+    {
+      "at": "02:59",
+      "seat": "Ana",
+      "what": "I saw Brennan and Adeyemi give it away early and Dacre win one of two up front. The terms say what we give up (the header and the second ball). Voting yes."
+    },
+    {
+      "at": "02:59",
+      "seat": "Ana",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "03:11",
+      "seat": "Ana",
+      "what": "watched the match from 61:52 to 62:03 (t6-ana.png)"
+    },
+    {
+      "at": "03:32",
+      "seat": "Ben",
+      "what": "watched the match from 62:13 to 62:24 (t7-ben.png)"
+    },
+    {
+      "at": "03:54",
+      "seat": "Ana",
+      "what": "watched the match from 62:35 to 62:45 (t8-ana.png)"
+    },
+    {
+      "at": "04:12",
+      "seat": "Ben",
+      "what": "watched the match from 62:55 to 63:04 (t9-ben.png)"
+    },
+    {
+      "at": "05:15",
+      "seat": "Ben",
+      "what": "looked at the screen (03-ben-tuesday-review.png)"
+    },
+    {
+      "at": "05:24",
+      "seat": "Ben",
+      "what": "Review matches what I counted live: Hallam lost all three headers I saw him go for, Brennan won one of four. Going long did not stop them winning it in our half (2 before, 3 after) and cost us three headers up front straight away. Putting the goal back on the TV."
+    },
+    {
+      "at": "05:24",
+      "seat": "Ben",
+      "what": "clicked \".incidents button >> nth=0\""
+    },
+    {
+      "at": "05:39",
+      "seat": "Ana",
+      "what": "watched the match from 64:00 to 64:00 (t10-goal-replay.png)"
+    },
+    {
+      "at": "06:06",
+      "seat": "Ana",
+      "what": "Watched the goal again. Pryce had the ball with Brandt standing on him; a second later it is 1-2 and the caption says only BRANDT WINS IT HIGH. I cannot tell from the replay whether Pryce was tackled or his kick was charged down. The clip starts about four seconds before the goal, which is not enough to see how Brandt got there."
+    },
+    {
+      "at": "06:06",
+      "seat": "Ben",
+      "what": "Before Thursday, from the football alone: Hallam did not win a header tonight (0 of 3, all against Brandt, at 60:46, 62:18 and 63:36) and that is the one thing he is kept for. Brennan won 1 of 4. Nobody got in behind either of them; the one ball in behind was on Soto side. My pair for Saturday before reading anything: Reyes for Brennan (the promise has to be kept and Brennan was no better than Hallam in the air), Hallam stays only because nobody has seen the line without him. Unsure: whether 0 of 3 is a bad night or the real Hallam, and whether Northgate even play in the air."
+    },
+    {
+      "at": "06:06",
+      "seat": "Ana",
+      "what": "clicked \"On to Thursday: pick the team for Saturday\""
+    },
+    {
+      "at": "06:18",
+      "seat": "Ana",
+      "what": "chose Centre-backs: Brennan + Reyes"
+    },
+    {
+      "at": "06:18",
+      "seat": "Ana",
+      "what": "clicked \"Lodge my view\""
+    },
+    {
+      "at": "06:18",
+      "seat": "Ana",
+      "what": "My view, privately: Brennan + Reyes, no preference on training. Hallam is kept for his heading and lost all three tonight; Reyes is fresh, quick and promised. Nothing on my desk tells me what to train."
+    },
+    {
+      "at": "06:29",
+      "seat": "Ben",
+      "what": "chose Centre-backs: Brennan + Reyes"
+    },
+    {
+      "at": "06:29",
+      "seat": "Ben",
+      "what": "chose Training: restDefence"
+    },
+    {
+      "at": "06:29",
+      "seat": "Ben",
+      "what": "clicked \"Lodge my view\""
+    },
+    {
+      "at": "06:29",
+      "seat": "Ben",
+      "what": "Thursday desk changed my mind. Before reading I had Hallam staying. Northgate leave two quick forwards on halfway, the physio has Hallam 7% short of his pace, and he won nothing in the air on Tuesday: the reason to keep him did not show up and the reason to drop him is what Saturday is about. My view, privately: Brennan + Reyes, rest defence."
+    },
+    {
+      "at": "06:29",
+      "seat": "Ben",
+      "what": "clicked \"[data-testid=report-day-tac] summary\""
+    },
+    {
+      "at": "06:40",
+      "seat": "Ben",
+      "what": "clicked \"[data-testid=report-day-tac] button:has-text(\"Put on the table\")\""
+    },
+    {
+      "at": "06:40",
+      "seat": "Ana",
+      "what": "clicked \"[data-testid=report-day-dev] button:has-text(\"Put on the table\")\""
+    },
+    {
+      "at": "06:40",
+      "seat": "Ana",
+      "what": "clicked \"Start Reyes instead of Hallam\""
+    },
+    {
+      "at": "06:40",
+      "seat": "Ben",
+      "what": "looked at the screen (04-ben-selection-vote.png)"
+    },
+    {
+      "at": "06:41",
+      "seat": "Ben",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "06:41",
+      "seat": "Ben",
+      "what": "clicked \"Train rest defence\""
+    },
+    {
+      "at": "06:41",
+      "seat": "Ana",
+      "what": "Training: I had no view. With Hallam out, the physio says recovery would mostly help Marlow and Dacre. Ben has the Northgate report and wants rest defence; its terms say what it costs going forward. Voting yes."
+    },
+    {
+      "at": "06:41",
+      "seat": "Ana",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "06:41",
+      "seat": "Ana",
+      "what": "clicked \"Hand in the team sheet\""
+    },
+    {
+      "at": "06:41",
+      "seat": "Ben",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "06:50",
+      "seat": "Ana",
+      "what": "clicked \"Kick off\""
+    },
+    {
+      "at": "07:01",
+      "seat": "Ana",
+      "what": "watched the match from 30:00 to 30:09 (s1-ana.png)"
+    },
+    {
+      "at": "07:45",
+      "seat": "Ben",
+      "what": "watched the match from 30:43 to 30:54 (s2-ben.png)"
+    },
+    {
+      "at": "08:37",
+      "seat": "Ana",
+      "what": "watched the match from 31:36 to 31:45 (s3-ana.png)"
+    },
+    {
+      "at": "08:48",
+      "seat": "Ben",
+      "what": "31:46, 0-0. Shape decision: staying pushed up. Nobody has got in behind Brennan or Reyes, Reyes has won one header of two against Ilori, and we have the ball in their half. What we lack is a way through: three crosses, three headers lost by Lindqvist to their centre-backs. Dropping into a block would give that territory up for nothing I can see."
+    },
+    {
+      "at": "09:49",
+      "seat": "Ben",
+      "what": "watched the match from 32:48 to 32:57 (s4-ben.png)"
+    },
+    {
+      "at": "09:57",
+      "seat": "Ben",
+      "what": "32:57, 0-1. We are already pushed up and now need a goal: no vote to propose. I did not see the goal live (I was looking away for 50 seconds); I will ask for it on the TV afterwards."
+    },
+    {
+      "at": "11:06",
+      "seat": "Ben",
+      "what": "clicked \".incidents button >> nth=0\""
+    },
+    {
+      "at": "11:21",
+      "seat": "Ana",
+      "what": "watched the match from 32:40 to 34:00 (s5-goal-replay.png)"
+    },
+    {
+      "at": "11:36",
+      "seat": "Ana",
+      "what": "Goal replay: Ilori carried the ball straight at Reyes and Brennan, both next to him, and scored from the edge of the area. Nobody was beaten for pace and nothing went in behind, so the review counts say nothing about it; there is no caption for a defender being run at. I can see it happened in front of both of them. I cannot see which of them should have stopped him."
+    },
+    {
+      "at": "11:36",
+      "seat": "Ana",
+      "what": "clicked \"On to Monday: an offer has come in\""
+    },
+    {
+      "at": "11:45",
+      "seat": "Ana",
+      "what": "clicked \"[data-testid=report-mon-dev] button:has-text(\"Put on the table\")\""
+    },
+    {
+      "at": "11:45",
+      "seat": "Ana",
+      "what": "clicked \"Turn Fenwick Town down\""
+    },
+    {
+      "at": "11:46",
+      "seat": "Ben",
+      "what": "clicked \"Vote yes\""
+    },
+    {
+      "at": "11:48",
+      "seat": "Ben",
+      "what": "looked at the screen (05-ben-week-end.png)"
+    },
+    {
+      "at": "11:48",
+      "seat": null,
+      "what": "RESULTS Tuesday MIL 1–2 CAS | Saturday MIL 1–1 NOR"
+    }
+  ]
+}

@@ -23,6 +23,7 @@ describe('saves from older builds', () => {
     expect(view.decisions.map((d) => ({ label: d.label, passed: d.passed, yes: d.yes, no: d.no, proposer: d.proposer }))).toEqual(expected.decisions);
     expect(view.review!.headline).toBe(expected.headline);
     expect(view.review!.decided).toEqual(expected.decided);
+    // The counts are the old build's; the sentence around them is this build's ("on his side", not "into his channel").
     expect(view.review!.happened).toEqual(expected.happened);
     expect(view.finance.cashK).toBe(expected.cashK);
     expect(view.lastResult).toBe(expected.tuesday);
@@ -43,6 +44,9 @@ describe('saves from older builds', () => {
     expect(view.training).toBe('Train rest defence');
     expect(view.promises[0]!.status).toBe('due');
     expect(view.preferences).toMatchObject({ mine: null, lodgedIds: [] });
+    // Nobody had chosen how to build up in that version: both sides did as they saw fit, and still do.
+    expect(room.match.teamBuildup).toEqual({ home: 'mixed', away: 'mixed' });
+    expect(room.toSave().saveVersion).toBe(4);
   });
 
   it('keeps an old match\'s numbers but will not pretend to replay it under a different engine', () => {

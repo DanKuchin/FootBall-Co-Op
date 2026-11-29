@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { LINE_HEIGHT_LABEL, formatClock } from '@fc/shared';
+import { formatClock } from '@fc/shared';
 import { connection, type ConnState } from './connection';
 import { LobbyView, MeetingView } from './MeetingView';
 import { LineDiagram } from './PixelAvatar';
@@ -151,7 +151,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
   const onlineCount = room.members.filter((m) => m.connected).length;
   const plan = room.instruction.lineHeight;
   const adjusting = board.phase === 'live' && board.lineHeight === plan && board.adoptedCount < 11;
-  const proposal = room.proposals[0];
+  const blocked = onlineCount >= 2 ? (room.proposals.find((p) => !p.available)?.reason ?? '') : '';
   const review = room.review;
   const changed = room.lineup.filter((s) => s.note);
 
@@ -208,7 +208,11 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                   ) : (
                     <li>The eleven is the one you inherited.</li>
                   )}
-                  <li>The dashed line is our back four. Once play starts, the board can vote to drop it or push it up.</li>
+                  <li>
+                    {room.fixture === 1
+                      ? `${match.away.name} press our defenders when we build up. Once play starts, the board can vote to keep playing through them or go over them.`
+                      : 'The dashed line is our back four. Once play starts, the board can vote to push up and press or drop into a block.'}
+                  </li>
                   <li>Click the pitch to point something out to the others.</li>
                 </ul>
                 <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'kick_off' })}>
@@ -327,20 +331,36 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
         <Seats members={room.members} youId={you.memberId} ballot={room.ballot} />
 
         <section className="panel">
-          <h3 className="plate">Defensive line</h3>
-          <div className="diagrams">
-            <figure>
-              <LineDiagram kind="high" active={plan !== 'deep'} shirt={match.home.kit.shirt} />
-              <figcaption>High</figcaption>
-            </figure>
-            <figure>
-              <LineDiagram kind="deep" active={plan === 'deep'} shirt={match.home.kit.shirt} />
-              <figcaption>Deep</figcaption>
-            </figure>
-          </div>
-          <p className="plan" data-testid="plan">
-            {LINE_HEIGHT_LABEL[plan]}
-          </p>
+          <h3 className="plate">{room.instruction.title}</h3>
+          {room.fixture === 2 && (
+            <div className="diagrams">
+              <figure>
+                <LineDiagram kind="high" active={plan !== 'deep'} shirt={match.home.kit.shirt} />
+              </figure>
+              <figure>
+                <LineDiagram kind="deep" active={plan === 'deep'} shirt={match.home.kit.shirt} />
+              </figure>
+            </div>
+          )}
+          <ul className="plans" data-testid="plans">
+            {room.instruction.options.map((o) => {
+              const proposal = room.proposals.find((p) => p.label === o.label);
+              return (
+                <li key={o.label} className={o.active ? 'active' : ''}>
+                  <p className="plan-name" data-testid={o.active ? 'plan' : undefined}>
+                    {o.label}
+                    {o.active && <span className="tag">current plan</span>}
+                  </p>
+                  <p className="small">{o.terms}</p>
+                  {proposal && (
+                    <button className="btn wide" disabled={!online || !proposal.available} onClick={() => connection.send({ type: 'propose', actionId: proposal.actionId })}>
+                      Propose: {proposal.label}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
           <p className="muted small" data-testid="plan-source">
             {room.instruction.decidedBy
               ? `Approved ${room.instruction.decidedBy.yes}–${room.instruction.decidedBy.no} at ${formatClock(room.instruction.decidedBy.clockSec)}, proposed by ${room.instruction.decidedBy.proposerName}.`
@@ -351,14 +371,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
               {board.adoptedCount} of 11 players have reacted
             </p>
           )}
-          {proposal && (
-            <>
-              <button className="btn wide" disabled={!online || !proposal.available} onClick={() => connection.send({ type: 'propose', actionId: proposal.actionId })}>
-                Propose: {proposal.label}
-              </button>
-              {!proposal.available && <p className="muted small">{proposal.reason}</p>}
-            </>
-          )}
+          {blocked && <p className="muted small">{blocked}</p>}
           {onlineCount < 2 && <p className="muted small">A vote needs at least two board members online.</p>}
         </section>
 
@@ -372,7 +385,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
 
         {room.moments.length > 0 && (
           <section className="panel" data-testid="moments">
-            <h3 className="plate">Moments at the back</h3>
+            <h3 className="plate">Moments</h3>
             <ul className="moments">
               {[...room.moments].reverse().map((m, i) => (
                 <li key={`${m.clock}-${i}`}>

@@ -58,6 +58,11 @@ export function loadScenario(file = 'captain-decision.v1.json'): RescueScenario 
   const deadline = Number(process.env.FC_DEADLINE_SEC);
   const passage = Number(process.env.FC_PASSAGE_SEC);
   const day = Number(process.env.FC_DAY_SEC);
+  // Held-out seeds for blind tests: a match nobody has seen play out.
+  const seedTue = Number(process.env.FC_SEED_TUESDAY);
+  const seedSat = Number(process.env.FC_SEED_SATURDAY);
+  if (seedTue > 0) sc.passage.seed = seedTue;
+  if (seedSat > 0) sc.fixtureTwo.passage.seed = seedSat;
   if (deadline > 0) sc.bid.deadlineSec = deadline;
   if (passage > 0) {
     sc.passage.durationSec = passage;

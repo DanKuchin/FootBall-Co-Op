@@ -33,6 +33,8 @@ describe('what the staff know', () => {
 
   it('says so when the evidence is thin', () => {
     expect(evidence.find((c) => c.id === 'dev-kid')!.basis).toMatch(/^Thin: 2 watched/);
-    expect(evidence.find((c) => c.id === 'tac-deep')!.headline).toMatch(/2 spells is not enough/);
+    expect(evidence.find((c) => c.id === 'tac-press')!.lines.join(' ')).toMatch(/barely defended deep \(2 spells\)/);
+    // Tuesday's live vote has a report behind it, drawn from a match already played.
+    expect(evidence.find((c) => c.id === 'tac-press')!.headline).toMatch(/won it in that side's half about \d+\.\d times a spell/);
   });
 });

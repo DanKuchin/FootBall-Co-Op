@@ -33,6 +33,9 @@ export interface Watch {
   /** The opposing side's headers, all over the pitch. */
   theirHeadersWon: number;
   theirHeadersLost: number;
+  /** How often the opposing side won the ball in the other half, and how many of its shots followed within ten seconds. */
+  highRegains: number;
+  pressShots: number;
 }
 
 export interface Clip {
@@ -98,6 +101,8 @@ const emptyWatch = (): Watch => ({
   valueFor: 0,
   theirHeadersWon: 0,
   theirHeadersLost: 0,
+  highRegains: 0,
+  pressShots: 0,
 });
 
 /** Watch `spells` spells, spread across the given matches, and count what the player in `slot` did. */
@@ -122,6 +127,8 @@ function watch(matches: PassageDef[], slot: number, line: 'high' | 'deep', spell
     w.valueFor += stats.home.xg;
     w.theirHeadersWon += stats.away.headersWon;
     w.theirHeadersLost += stats.away.headersLost;
+    w.highRegains += stats.away.highRegains;
+    w.pressShots += stats.away.sources.press.shots;
   }
   return w;
 }

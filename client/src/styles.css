@@ -851,6 +851,42 @@ input::placeholder {
   color: var(--led);
 }
 
+.plans {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plans li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 2px solid var(--wood-light);
+  color: var(--muted);
+}
+
+.plans li.active {
+  border-color: var(--brass);
+  color: var(--cream);
+}
+
+.plan-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font: 700 20px/1.1 var(--display);
+  text-transform: uppercase;
+}
+
+.plan-name .tag {
+  font: 400 14px/1 var(--body);
+  text-transform: none;
+  color: var(--brass);
+}
+
 /* ---------------------------------------------------------------- paper */
 
 .paper {

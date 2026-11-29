@@ -198,25 +198,36 @@ describe('from the decision to the match and back', () => {
     const { room, members, clock, pass } = play('firm');
     pass('meeting.close');
     expect(room.view(clock.now, members[0]!.id).lineup.map((s) => s.name)).toEqual(['Pryce', 'Adeyemi', 'Maddox', 'Brennan', 'Soto']);
-    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed'); // not before kick-off
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'build.long' }, clock.now))).toBe('not_allowed'); // not before kick-off
     room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
     clock.run(3000);
+    // Tuesday's live decision is how to get out against a pressing side. The shape is Saturday's question.
+    let plan = room.view(clock.now, members[0]!.id);
+    expect(plan.instruction).toMatchObject({ title: 'Getting out from the back', buildup: 'short', decidedBy: null });
+    expect(plan.instruction.options.map((o) => [o.label, o.active])).toEqual([['Play through the press', true], ['Go over the press', false]]);
+    expect(plan.instruction.options.every((o) => o.terms.length > 40)).toBe(true);
+    expect(plan.proposals.map((p) => p.label)).toEqual(['Go over the press']);
+    expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed');
     const tick = room.match.tick;
-    const ballotId = pass('line.drop');
-    expect(room.match.teamLine.home).toBe('deep');
+    const ballotId = pass('build.long');
+    expect(room.match.teamBuildup.home).toBe('long');
+    expect(room.match.teamLine.home).toBe('high');
     expect(room.match.appliedInstructionIds).toEqual([ballotId]);
+    plan = room.view(clock.now, members[0]!.id);
+    expect(plan.instruction.options.map((o) => o.active)).toEqual([false, true]);
+    expect(plan.proposals.map((p) => p.label)).toEqual(['Play through the press']);
 
     // Restart in the middle of the match: same clock, same instruction, same score.
     clock.run(5000);
     const mid = restart(room, clock.now);
     expect(mid.match).toEqual(room.match);
-    expect(mid.view(clock.now, members[0]!.id).instruction).toMatchObject({ lineHeight: 'deep', decidedBy: { proposerName: 'Ana' } });
+    expect(mid.view(clock.now, members[0]!.id).instruction).toMatchObject({ buildup: 'long', lineHeight: 'high', decidedBy: { proposerName: 'Ana' } });
 
     clock.run(sc.passage.durationSec * 1000);
     expect(room.phase).toBe('review');
     // A clip is the match plus a time range: playing it back from the start lands on the same final positions.
     const end = room.frame();
-    const again = replayFrames(room.def, [{ tick, instruction: { id: ballotId, type: 'lineHeight', team: 'home', value: 'deep' } }], end.tick, end.tick, end.run);
+    const again = replayFrames(room.def, [{ tick, instruction: { id: ballotId, type: 'buildup', team: 'home', value: 'long' } }], end.tick, end.tick, end.run);
     expect(again).toHaveLength(1);
     expect({ ...again[0], phase: end.phase }).toEqual(end);
 
@@ -284,11 +295,26 @@ describe('the week: review, club day and the second match', () => {
 
     // Anyone can put a moment on the TV; it is this match played back around that tick.
     const frames: number[] = [];
-    room.setListener({ roomChanged() {}, ping() {}, callout() {}, dirty() {}, matchChanged() {}, frame: (f) => frames.push(f.tick) });
+    const captions: Array<{ text: string; run: number; tick: number }> = [];
+    let clipRun = 0;
+    room.setListener({
+      roomChanged() {},
+      ping() {},
+      callout: (c) => c.kind === 'duel' && captions.push({ text: c.text!, run: c.run, tick: c.tick }),
+      dirty() {},
+      matchChanged() {},
+      frame: (f) => {
+        frames.push(f.tick);
+        clipRun = f.run;
+      },
+    });
     room.handle(members[1]!.id, { type: 'play_clip', clipId: review.incidents[0]!.clipId }, clock.now);
     expect(room.view(clock.now, members[0]!.id).tv!.title).toContain(review.incidents[0]!.text);
     clock.run(13_000);
     expect(frames.length).toBeGreaterThan(60);
+    // The replay says what the live match said, at the same moments, so the duel can be found again.
+    expect(captions.length).toBeGreaterThan(0);
+    expect(captions.every((c) => c.run === clipRun && c.tick >= frames[0]! && c.tick <= frames.at(-1)!)).toBe(true);
     expect(code(() => room.handle(members[1]!.id, { type: 'play_clip', clipId: 'incident:2:0' }, clock.now))).toBe('bad_request');
   });
 
@@ -312,7 +338,7 @@ describe('the week: review, club day and the second match', () => {
       // One short item per department, split across the two desks.
       expect([...ana.desk, ...ben.desk].map((c) => c.id).sort()).toEqual(['day-ana', 'day-dev', 'day-rec', 'day-tac']);
       expect(ana.desk.every((c) => c.headline.length > 20)).toBe(true);
-      expect(ana.physio.join(' ')).toMatch(branch === 'keep' ? /Hallam \(34\): fit to start, but about \d% short of his usual pace/ : /Reyes: (fresh|played)/);
+      expect(ana.physio.join(' ')).toMatch(branch === 'keep' ? /Hallam \(34\): fit to start, but about \d+% short of his usual pace/ : /Reyes: (fresh|played)/);
       expect(ana.proposals.map((p) => p.actionId)).toEqual(expect.arrayContaining(['train:recovery', 'train:restDefence', 'train:buildup', 'day.close']));
       expect(ana.proposals.filter((p) => p.actionId.startsWith('select:')).length).toBe(starter === 'Reyes' ? 0 : 2);
       expect(ana.promises).toEqual([]);
@@ -462,7 +488,7 @@ describe('private views before Thursday\'s discussion', () => {
     let view = room.view(clock.now, ana!.id);
     expect(view.preferences).toMatchObject({ mine: null, lodgedIds: [], waitingFor: ['Ana', 'Ben'] });
     expect(view.preferences!.pairs.map((p) => p.label)).toEqual(['Hallam + Brennan', 'Hallam + Reyes', 'Brennan + Reyes']);
-    expect(view.proposals.every((p) => !p.available && /lodges their own view first/.test(p.reason))).toBe(true);
+    expect(view.proposals.every((p) => !p.available && /Own views first: waiting for Ana and Ben, for 60 more seconds at most/.test(p.reason))).toBe(true);
     expect(code(() => room.handle(ana!.id, { type: 'propose', actionId: 'train:recovery' }, clock.now))).toBe('not_allowed');
     expect(code(() => room.handle(ana!.id, { type: 'share', evidenceId: view.desk[0]!.id }, clock.now))).toBe('not_allowed');
 
@@ -483,9 +509,39 @@ describe('private views before Thursday\'s discussion', () => {
   it('does not wait for ever: after a minute the board can vote without a missing view', () => {
     const { room, members, clock } = toThursday();
     room.handle(members[0]!.id, { type: 'prefer', a: null, b: null, training: null }, clock.now);
-    expect(room.view(clock.now, members[0]!.id).proposals.some((p) => p.available)).toBe(false);
-    clock.run(61_000);
-    expect(room.view(clock.now, members[0]!.id).proposals.some((p) => p.available)).toBe(true);
+    let view = room.view(clock.now, members[0]!.id);
+    expect(view.proposals.some((p) => p.available)).toBe(false);
+    expect(view.preferences!.opensInSec).toBe(60);
+    clock.run(20_000);
+    view = room.view(clock.now, members[0]!.id);
+    expect(view.preferences!.opensInSec).toBe(40);
+    expect(view.proposals[0]!.reason).toMatch(/waiting for Ben, for 40 more seconds at most/);
+    clock.run(41_000);
+    view = room.view(clock.now, members[0]!.id);
+    expect(view.preferences).toMatchObject({ opensInSec: 0, waitingFor: [] });
+    expect(view.proposals.some((p) => p.available)).toBe(true);
+  });
+
+  it('takes "no preference" as an answer, and never waits for a seat that has gone', () => {
+    const { room, members, clock, pass } = toThursday();
+    const [ana, ben] = members as [typeof members[0], typeof members[0]];
+    // Ben has no view and says so: that is an answer, and the board can get on.
+    room.handle(ben!.id, { type: 'prefer', a: null, b: null, training: null }, clock.now);
+    expect(room.view(clock.now, ben!.id).preferences!.mine).toEqual({ pair: null, training: null });
+    room.handle(ana!.id, { type: 'prefer', a: sc.captainId, b: kid, training: 'recovery' }, clock.now);
+    expect(room.view(clock.now, ana!.id).proposals.some((p) => p.available)).toBe(true);
+    pass('day.close');
+    clock.run(200);
+    room.handle(ana!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.fixtureTwo.passage.durationSec * 1000 + 200);
+    expect(room.view(clock.now, ana!.id).review!.before.join(' ')).toMatch(/Ben came in with no preference/);
+
+    // A seat that drops out before answering holds nobody up.
+    const other = toThursday();
+    other.room.handle(other.members[0]!.id, { type: 'prefer', a: null, b: null, training: null }, other.clock.now);
+    expect(other.room.view(other.clock.now, other.members[0]!.id).preferences!.waitingFor).toEqual(['Ben']);
+    other.room.setConnected(other.members[1]!.id, false, other.clock.now);
+    expect(other.room.view(other.clock.now, other.members[0]!.id).preferences!.waitingFor).toEqual([]);
   });
 
   it('shows afterwards who came in wanting what, and whether the discussion moved them', () => {

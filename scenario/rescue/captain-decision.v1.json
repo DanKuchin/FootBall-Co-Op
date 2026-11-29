@@ -13,7 +13,8 @@
     },
     "lineHeight": "high",
     "cashK": 4000,
-    "wageBudgetK": 420
+    "wageBudgetK": 420,
+    "buildup": "short"
   },
   "squad": [
     {
@@ -298,7 +299,8 @@
         "reaction": 2.5,
         "aerial": 0.35
       }
-    ]
+    ],
+    "press": true
   },
   "passage": {
     "seed": 20270109,

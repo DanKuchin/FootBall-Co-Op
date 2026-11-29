@@ -26,7 +26,10 @@ export interface ActionDef {
   instruction: Instruction;
 }
 
-export type TacticId = 'line.drop' | 'line.push';
+export type TacticId = 'line.drop' | 'line.push' | 'build.short' | 'build.long';
+
+/** How a side gets the ball out from the back. 'mixed' is a side with no instruction either way. */
+export type Buildup = 'short' | 'long' | 'mixed';
 
 /**
  * Everything that needs a formal vote. Selling the captain and signing a
@@ -55,27 +58,44 @@ export const ROLE_IDS: RoleId[] = ['recruitment', 'tactics', 'development', 'ana
 /** lobby: taking seats. meeting: before the deadline. aftermath: after it. Then the match and its review. */
 export type RoomPhase = 'lobby' | 'meeting' | 'aftermath' | 'matchday' | 'review' | 'clubday' | 'monday' | 'done';
 
-export type Instruction = { type: 'lineHeight'; team: TeamId; value: LineHeight };
+export type Instruction =
+  | { type: 'lineHeight'; team: TeamId; value: LineHeight }
+  | { type: 'buildup'; team: TeamId; value: Buildup };
 
 export const ACTIONS: Record<TacticId, ActionDef> = {
+  // The names say everything the plan changes: a vote must not grant more than it describes.
   'line.drop': {
     id: 'line.drop',
-    label: 'Drop defensive line',
-    terms: 'Our back four defends deeper, closer to our own goal. Applies as soon as the vote passes.',
+    label: 'Drop into a block',
+    terms: 'The back four defends deep, the full-backs stay home and we stop pressing high. Less space behind us; fewer chances for us.',
     instruction: { type: 'lineHeight', team: 'home', value: 'deep' },
   },
   'line.push': {
     id: 'line.push',
-    label: 'Push defensive line up',
-    terms: 'Our back four holds a high line, closer to halfway. Applies as soon as the vote passes.',
+    label: 'Push up and press',
+    terms: 'The back four holds a high line, the full-backs join the attack and we press to win the ball back early. More chances for us; more space behind us.',
     instruction: { type: 'lineHeight', team: 'home', value: 'high' },
+  },
+  'build.short': {
+    id: 'build.short',
+    label: 'Play through the press',
+    terms: 'The keeper and defenders pass short out from the back. Clean possession when it works; the ball lost near our own goal when it does not.',
+    instruction: { type: 'buildup', team: 'home', value: 'short' },
+  },
+  'build.long': {
+    id: 'build.long',
+    label: 'Go over the press',
+    terms: 'The keeper and defenders go long to the centre forward. Their press is bypassed; we have to win the header and the second ball.',
+    instruction: { type: 'buildup', team: 'home', value: 'long' },
   },
 };
 
+export const BUILDUP_LABEL: Record<Buildup, string> = { short: 'Playing through the press', long: 'Going over the press', mixed: 'Short or long as they see fit' };
+
 export const LINE_HEIGHT_LABEL: Record<LineHeight, string> = {
-  high: 'High line',
-  mid: 'Medium line',
-  deep: 'Deep line',
+  high: 'Pushed up, pressing',
+  mid: 'Medium block',
+  deep: 'In a block',
 };
 
 // ----------------------------------------------------------------- voting
@@ -214,7 +234,7 @@ export interface ReviewView {
 
 /** A member's own view of Saturday's back pair and training, lodged before the board talks. Never binding. */
 export interface PreferenceView {
-  /** Squad ids of the two centre-backs, or null for "not sure yet". */
+  /** Squad ids of the two centre-backs, or null for "no preference". */
   pair: [string, string] | null;
   training: TrainingId | 'none' | null;
 }
@@ -225,6 +245,8 @@ export interface PreferencesView {
   lodgedIds: string[];
   /** Voting and sharing wait for these members (or for the first minute to pass). */
   waitingFor: string[];
+  /** Seconds until the board may talk and vote whoever has or has not lodged a view. 0 once it has passed. */
+  opensInSec: number;
   pairs: Array<{ a: string; b: string; label: string }>;
 }
 
@@ -278,6 +300,11 @@ export interface LogEntry {
 
 export interface ActiveInstructionView {
   lineHeight: LineHeight;
+  /** How we are getting the ball out from the back. */
+  buildup: Buildup;
+  /** The live decision this match offers: its heading and its two plans, one of them in force. */
+  title: string;
+  options: Array<{ label: string; terms: string; active: boolean }>;
   /** Null while the scenario's starting plan is still in force. */
   decidedBy: null | {
     ballotId: string;
@@ -313,7 +340,7 @@ export interface RoomView {
   opponentName: string;
   /** The first match's result, once it has been played. */
   lastResult: string | null;
-  /** The last few moments involving our centre-backs in the match on the TV. */
+  /** The last few moments worth a second look in the match on the TV: our centre-backs' duels, balls lost to a press, headers up front. */
   moments: Array<{ clock: string; text: string }>;
   /** Private views before Thursday's discussion; null outside the club day. */
   preferences: PreferencesView | null;
@@ -392,6 +419,7 @@ export interface MatchFrame {
   /** Flat [x0, y0, x1, y1, ...]: 11 home players then 11 away players. */
   players: number[];
   lineHeight: LineHeight;
+  buildup: Buildup;
   /** Bit i set = home player i is already playing to `lineHeight`. */
   adopted: number;
 }

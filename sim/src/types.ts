@@ -1,4 +1,4 @@
-import type { KitView, LineHeight, MatchPhase, TeamId } from '@fc/shared';
+import type { Buildup, KitView, LineHeight, MatchPhase, TeamId } from '@fc/shared';
 
 export type Line = 'gk' | 'def' | 'mid' | 'fwd';
 
@@ -24,6 +24,10 @@ export interface TeamDef {
   shortName: string;
   kit: KitView;
   lineHeight: LineHeight;
+  /** Presses the opponent's build-up: challenges come quickly and tightly in the opponent's half. */
+  press?: boolean;
+  /** How this side starts with the ball when nobody has told it otherwise. Defaults to 'mixed'. */
+  buildup?: Buildup;
   /** Sits in and breaks: forwards stay near halfway without the ball, and the first pass looks long. */
   counter?: boolean;
   /** Trained to guard the break: the back line holds a deeper cover position while the team has the ball. */
@@ -121,6 +125,8 @@ export interface MatchState {
   ball: BallState;
   /** The instruction each team has been given (players adopt it individually). */
   teamLine: { home: LineHeight; away: LineHeight };
+  /** How each side is getting the ball out from the back. */
+  teamBuildup: { home: Buildup; away: Buildup };
   /** Current first presser per team (home, away), or -1. */
   pressers: [number, number];
   decisionAtTick: number;
@@ -143,14 +149,12 @@ export type SimEvent =
   | { type: 'shot'; tick: number; by: number; outcome: ShotOutcome; x: number; y: number; dist: number; xg: number; header: boolean }
   | { type: 'shotEnd'; tick: number; by: number; outcome: ShotOutcome }
   | { type: 'goal'; tick: number; team: TeamId; scorer: number }
-  | { type: 'turnover'; tick: number; to: TeamId; by: number; via: TurnoverCause }
+  /** `from` is whoever touched the ball last before it changed sides (-1 if nobody had). */
+  | { type: 'turnover'; tick: number; to: TeamId; by: number; from: number; via: TurnoverCause; high: boolean }
   | { type: 'adopted'; tick: number; player: number; lineHeight: LineHeight }
   | { type: 'finished'; tick: number };
 
-export interface SimInstruction {
-  /** Unique id (the ballot id). The same id is never applied twice. */
-  id: string;
-  type: 'lineHeight';
-  team: TeamId;
-  value: LineHeight;
-}
+export type SimInstruction =
+  /** `id` is unique (the ballot id): the same id is never applied twice. */
+  | { id: string; type: 'lineHeight'; team: TeamId; value: LineHeight }
+  | { id: string; type: 'buildup'; team: TeamId; value: Buildup };

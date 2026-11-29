@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { MAX_MEMBERS, money, type DealView, type PreferencesView, type TrainingId } from '@fc/shared';
 import { connection, type ConnState } from './connection';
 import { PixelAvatar } from './PixelAvatar';
@@ -98,7 +98,7 @@ function Deal({ deal }: { deal: DealView }) {
 }
 
 const TRAINING_CHOICES: Array<[string, string]> = [
-  ['', 'Not sure yet'],
+  ['', 'No preference'],
   ['none', 'No focus'],
   ['recovery', 'Recovery'],
   ['restDefence', 'Rest defence'],
@@ -116,9 +116,24 @@ function OwnView({ prefs, online }: { prefs: PreferencesView; online: boolean })
     connection.send({ type: 'prefer', a: a ?? null, b: b ?? null, training: (training || null) as TrainingId | 'none' | null });
     setEditing(false);
   };
-  const label = mine
-    ? `${mine.pair ? (prefs.pairs.find((p) => p.a === mine.pair![0] && p.b === mine.pair![1])?.label ?? 'a pair') : 'not sure of the pair'}, ${TRAINING_CHOICES.find(([v]) => v === (mine.training ?? ''))![1].toLowerCase()}`
-    : '';
+  const pass = () => {
+    connection.send({ type: 'prefer', a: null, b: null, training: null });
+    setEditing(false);
+  };
+  // The server sends the time left when something changes; count it down in between.
+  const [opensIn, setOpensIn] = useState(prefs.opensInSec);
+  useEffect(() => {
+    setOpensIn(prefs.opensInSec);
+    if (prefs.opensInSec <= 0) return;
+    const started = Date.now();
+    const timer = setInterval(() => setOpensIn(Math.max(0, prefs.opensInSec - Math.round((Date.now() - started) / 1000))), 500);
+    return () => clearInterval(timer);
+  }, [prefs.opensInSec, prefs.waitingFor.length]);
+  const label = !mine
+    ? ''
+    : !mine.pair && !mine.training
+      ? 'no preference'
+      : `${mine.pair ? (prefs.pairs.find((p) => p.a === mine.pair![0] && p.b === mine.pair![1])?.label ?? 'a pair') : 'no preference on the pair'}; ${TRAINING_CHOICES.find(([v]) => v === (mine.training ?? ''))![1].toLowerCase()} on training`;
   return (
     <section className="panel own-view" data-testid="own-view">
       <h3 className="plate">Your own view first</h3>
@@ -140,7 +155,7 @@ function OwnView({ prefs, online }: { prefs: PreferencesView; online: boolean })
           <label className="field">
             <span>Centre-backs</span>
             <select aria-label="Centre-backs" value={pair} onChange={(e) => setPair(e.target.value)}>
-              <option value="">Not sure yet</option>
+              <option value="">No preference</option>
               {prefs.pairs.map((p) => (
                 <option key={p.label} value={`${p.a}+${p.b}`}>
                   {p.label}
@@ -161,10 +176,17 @@ function OwnView({ prefs, online }: { prefs: PreferencesView; online: boolean })
           <button className="btn primary wide" disabled={!online} onClick={lodge}>
             Lodge my view
           </button>
+          {!mine && (
+            <button className="btn wide" data-testid="no-preference" disabled={!online} onClick={pass}>
+              No preference: let the board talk
+            </button>
+          )}
         </>
       )}
       {prefs.waitingFor.length > 0 && (
-        <p className="muted small">Voting opens when everyone has lodged a view (waiting for {prefs.waitingFor.join(' and ')}), or after a minute.</p>
+        <p className="muted small" data-testid="own-view-deadline">
+          Voting opens when everyone here has answered (waiting for {prefs.waitingFor.join(' and ')}), or in {opensIn} seconds whatever happens.
+        </p>
       )}
     </section>
   );

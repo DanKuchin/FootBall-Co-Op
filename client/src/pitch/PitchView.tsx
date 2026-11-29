@@ -41,13 +41,25 @@ export default function PitchView({ info }: { info: MatchStatic }) {
     const offPing = connection.onPing((p) => scene.addPing(p));
     const offCallout = connection.onCallout((c) => scene.addCallout(c));
 
-    const observer = new ResizeObserver(() => {
+    // Keep the canvas matched to its box. The box can change shape before the game has finished
+    // starting (a clip opening over the tall review, say), so fit again once it is ready.
+    const refit = () => {
+      if (!game.isBooted) return;
       const next = fit(el);
       if (next.width === game.scale.width && next.height === game.scale.height && next.zoom === game.scale.zoom) return;
-      game.scale.setZoom(next.zoom);
+      if (next.zoom !== game.scale.zoom) game.scale.setZoom(next.zoom);
       game.scale.resize(next.width, next.height);
-    });
+      // Phaser leaves the canvas's CSS size alone at zoom 1, which can strand a stale height. Set it ourselves.
+      game.canvas.style.width = `${next.width * next.zoom}px`;
+      game.canvas.style.height = `${next.height * next.zoom}px`;
+    };
+    const observer = new ResizeObserver(refit);
     observer.observe(el);
+    game.events.once(Phaser.Core.Events.READY, () => {
+      refit();
+      // And once more after the first frame, when the layout around it has settled.
+      game.events.once(Phaser.Core.Events.POST_STEP, refit);
+    });
 
     return () => {
       observer.disconnect();

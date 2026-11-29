@@ -26,12 +26,20 @@ export interface TeamStats {
   headersLost: number;
   /** Chance that none of this side's shots went in: the product of each shot's chance of missing. */
   noGoal: number;
+  /** Each shot's chance of going in, in order: enough to work out the spread of scores. */
+  shotValues: number[];
+  /** Times this side won the ball back in the opponent's half. */
+  highRegains: number;
   /** Where the shots came from. */
   sources: Record<ShotSource, { shots: number; xg: number }>;
 }
 
-/** behind: within ten seconds of a ball in behind reaching the runner. cross: a header from a cross. long: from 22 m or more. */
-export type ShotSource = 'behind' | 'cross' | 'long' | 'other';
+/**
+ * behind: within ten seconds of a ball in behind reaching the runner.
+ * press: within ten seconds of winning the ball in the opponent's half.
+ * cross: a header from a cross. long: from 22 m or more.
+ */
+export type ShotSource = 'behind' | 'press' | 'cross' | 'long' | 'other';
 
 /**
  * What became of the balls played in behind into one defender's channel.
@@ -66,6 +74,8 @@ export interface PassageStats {
   pending: { defender: number; tick: number; team: TeamId } | null;
   /** When each side last got a runner onto a ball in behind. */
   lastBehind: { home: number; away: number };
+  /** When each side last won the ball in the opponent's half. */
+  lastHighRegain: { home: number; away: number };
 }
 
 export const emptyChannel = (): ChannelRecord => ({ passes: 0, lost: 0, won: 0, keeper: 0, cutOut: 0, dead: 0, chances: 0, xg: 0 });
@@ -88,10 +98,12 @@ const emptyTeam = (): TeamStats => ({
   headersWon: 0,
   headersLost: 0,
   noGoal: 1,
-  sources: { behind: { shots: 0, xg: 0 }, cross: { shots: 0, xg: 0 }, long: { shots: 0, xg: 0 }, other: { shots: 0, xg: 0 } },
+  shotValues: [],
+  highRegains: 0,
+  sources: { behind: { shots: 0, xg: 0 }, press: { shots: 0, xg: 0 }, cross: { shots: 0, xg: 0 }, long: { shots: 0, xg: 0 }, other: { shots: 0, xg: 0 } },
 });
 
-export const emptyStats = (): PassageStats => ({ home: emptyTeam(), away: emptyTeam(), headers: {}, races: {}, pending: null, lastBehind: { home: -9999, away: -9999 } });
+export const emptyStats = (): PassageStats => ({ home: emptyTeam(), away: emptyTeam(), headers: {}, races: {}, pending: null, lastBehind: { home: -9999, away: -9999 }, lastHighRegain: { home: -9999, away: -9999 } });
 
 const side = (idx: number): TeamId => (idx < 11 ? 'home' : 'away');
 
@@ -135,6 +147,10 @@ export function addEvent(stats: PassageStats, e: SimEvent): void {
         else r.cutOut++;
       }
       stats.pending = null;
+      if (e.high) {
+        stats[e.to].highRegains++;
+        stats.lastHighRegain[e.to] = e.tick;
+      }
       break;
     }
     case 'entry':
@@ -147,9 +163,11 @@ export function addEvent(stats: PassageStats, e: SimEvent): void {
       t.shots++;
       t.xg += e.xg;
       t.noGoal *= 1 - e.xg;
+      t.shotValues.push(e.xg);
       if (e.dist >= 22) t.longShots++;
       const fromBehind = e.tick - stats.lastBehind[team] <= RACE_WINDOW_TICKS;
-      const source: ShotSource = e.header ? 'cross' : fromBehind ? 'behind' : e.dist >= 22 ? 'long' : 'other';
+      const fromPress = e.tick - stats.lastHighRegain[team] <= RACE_WINDOW_TICKS;
+      const source: ShotSource = e.header ? 'cross' : fromBehind ? 'behind' : fromPress ? 'press' : e.dist >= 22 ? 'long' : 'other';
       t.sources[source].shots++;
       t.sources[source].xg += e.xg;
       const p = stats.pending;

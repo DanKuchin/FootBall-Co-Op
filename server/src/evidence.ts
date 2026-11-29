@@ -30,8 +30,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const headers = (w: Watch) => `won ${w.headersWon} of ${plural(w.headersWon + w.headersLost, 'contested header')}`;
 const races = (w: Watch) =>
   w.racesFaced
-    ? `${plural(w.racesFaced, 'ball')} played in behind into his channel; the runner beat him to ${w.racesLost}`
-    : 'no balls played in behind into his channel';
+    ? `${plural(w.racesFaced, 'ball')} played in behind on his side; the runner got to ${w.racesLost} first`
+    : 'no balls played in behind on his side';
 const rate = (total: number, w: Watch) => (total / Math.max(1, w.spells)).toFixed(1);
 const worth = (value: number, w: Watch) => (value / Math.max(1, w.spells)).toFixed(2);
 
@@ -54,6 +54,11 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
   const partner = playerById(sc, sc.partnerId);
   const target = sc.opponent.players.filter((p) => p.line === 'fwd').sort((a, b) => (b.aerial ?? 0) - (a.aerial ?? 0))[0]!;
   const quick = [...sc.opponent.players].sort((a, b) => b.pace - a.pace).slice(0, 2);
+  // The forward our own long balls are aimed at: central, and good in the air (the engine picks him the same way).
+  const ourTarget = sc.xi
+    .map((id) => playerById(sc, id))
+    .filter((p) => p.line === 'fwd')
+    .sort((a, b) => Math.abs(a.y - 34) - (a.aerial ?? 0.5) * 4 - (Math.abs(b.y - 34) - (b.aerial ?? 0.5) * 4))[0]!;
   const squadWages = sc.squad.reduce((sum, p) => sum + (p.wageK ?? 0), 0);
   const sp = spellText(sc);
   const clip = (id: string) => (ins.clips.some((c) => c.id === id) ? id : undefined);
@@ -124,16 +129,17 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       basis: basis(high, 'of ours in December', sp),
     },
     {
-      id: 'tac-deep',
+      id: 'tac-press',
       role: 'tactics',
-      title: 'Dropping deep',
-      headline: `Dropping deep takes away the ball in behind, but we have barely done it: ${plural(deep.spells, 'spell')} is not enough to promise anything.`,
+      title: `Tonight: ${sc.opponent.name} press`,
+      headline: `${sc.opponent.name} close down the defenders on the ball: against another side they won it in that side's half about ${rate(castleton.highRegains, castleton)} times a spell.`,
       lines: [
-        `In those ${deep.spells} spells opponents played ${plural(deep.behindTried, 'ball')} in behind, reached our third about ${rate(deep.thirdEntries, deep)} times a spell and put in ${plural(deep.crosses, 'cross', 'crosses')}.`,
-        `Our own chances were worth about ${worth(deep.valueFor, deep)} of a goal a spell, against ${worth(high.valueFor, high)} from the high line.`,
-        'A deep line asks more of whoever heads the ball away. A high line asks more of whoever has to turn and run.',
+        `${castleton.pressShots} of their ${plural(castleton.shots, 'shot')} in those ${plural(castleton.spells, 'spell')} came within ten seconds of winning it there.`,
+        `Tonight's live vote is how we get out. We start by playing through them: we keep the ball when it works, and lose it near our own goal when it does not.`,
+        `Going over them skips the press. It becomes a header for ${ourTarget.name} and a fight for what drops.`,
+        `We have barely defended deep (${plural(deep.spells, 'spell')}), so nobody can promise what that does. A deep line asks more of whoever heads it away; a high line asks more of whoever has to turn and run.`,
       ],
-      basis: basis(deep, 'of ours defending deep', sp),
+      basis: basis(castleton, `of ${sc.opponent.name} against another side`, sp),
     },
     {
       id: 'tac-without',
@@ -192,7 +198,7 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       id: 'ana-exposed',
       role: 'analysis',
       title: 'Where they get at him',
-      headline: `Opponents aim at ${cap.name}'s channel more than anywhere else, and he loses about one race in ${Math.max(2, Math.round(high.racesFaced / Math.max(1, high.racesLost)))}.`,
+      headline: `Opponents aim at ${cap.name}'s side more than anywhere else, and the runner gets there first about one time in ${Math.max(2, Math.round(high.racesFaced / Math.max(1, high.racesLost)))}.`,
       lines: [
         `December: ${races(high)}. Those chances were worth about ${(high.raceValue / Math.max(1, high.racesLost)).toFixed(2)} of a goal each.`,
         `He is the slowest outfield player we have. His positioning keeps most of it away from him.`,
@@ -228,7 +234,7 @@ export function buildDayEvidence(sc: RescueScenario, ins: Insights, f: DayFacts)
   const cap = playerById(sc, sc.captainId);
   const sp = spellText(sc);
   const duels = (p: { headersWon: number; headersLost: number; racesFaced: number; racesLost: number }) =>
-    `contested ${plural(p.headersWon + p.headersLost, 'header')} and won ${p.headersWon}; ${p.racesFaced ? `${plural(p.racesFaced, 'ball')} went in behind into his channel and the runner beat him to ${p.racesLost}` : 'no ball went in behind into his channel'}`;
+    `contested ${plural(p.headersWon + p.headersLost, 'header')} and won ${p.headersWon}; ${p.racesFaced ? `${plural(p.racesFaced, 'ball')} went in behind on his side and the runner got to ${p.racesLost} first` : 'no ball went in behind on his side'}`;
   return [
     {
       id: 'day-rec',
@@ -245,7 +251,10 @@ export function buildDayEvidence(sc: RescueScenario, ins: Insights, f: DayFacts)
       headline: `${opp.name} will give us the ball and leave ${quick[0]!.name} and ${quick[1]!.name} on halfway: the danger is the moment we lose it.`,
       lines: [
         `Watched against a side holding a high line, they played ${plural(n.behindTried, 'ball')} in behind in ${n.spells} spells and the runner got there ${plural(n.behindReached, 'time')}.`,
-        `That is about ${rate(n.behindTried, n)} a spell. ${sc.opponent.name} managed about ${rate(ins.castleton.behindTried, ins.castleton)}.`,
+        // Only a comparison that holds is worth a line on someone's desk.
+        n.behindTried > ins.castleton.behindTried
+          ? `That is about ${rate(n.behindTried, n)} a spell. ${sc.opponent.name} managed about ${rate(ins.castleton.behindTried, ins.castleton)}.`
+          : `That is about ${rate(n.behindTried, n)} a spell, no more than ${sc.opponent.name} tried. The difference is where they start: both forwards wait on halfway while we have the ball, so every ball we lose is a race.`,
         'They defend deep and head crosses away. We will have time on the ball at the back and space behind us if it is given away.',
         'Rest defence in training keeps the back four deeper while we attack. A deep line all match does the same and costs us more going forward.',
       ],

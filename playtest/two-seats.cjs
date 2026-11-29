@@ -115,7 +115,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
 
   // --- Tuesday -----------------------------------------------------------------------
   await ben.page.getByRole('button', { name: 'Kick off' }).click();
-  say('Tuesday kicks off: four minutes, Hallam in the side, high line.');
+  say('Tuesday kicks off: four minutes, Hallam in the side, playing through Castleton\'s press.');
   await ana.page.getByTestId('review').waitFor({ timeout: 400000 });
   let r = await room(ana);
   say(`Tuesday ends ${r.review.headline}.`);
@@ -156,7 +156,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
     await p.page.getByTestId('own-view-lodged').waitFor();
   };
   const benDesk = JSON.stringify(ben.day);
-  const benPair = /got in behind Hallam/.test(benDesk) ? 'Reyes + Brennan' : 'Hallam + Brennan';
+  const benPair = /got in behind on Hallam's side/.test(benDesk) ? 'Reyes + Brennan' : 'Hallam + Brennan';
   await lodgeView(ana, 'Hallam + Reyes', 'recovery');
   await lodgeView(ben, benPair, 'restDefence');
   note('Private views before talking', `Ana: Hallam + Reyes, recovery (her desk has the promise and the physio's worry). Ben: ${benPair}, rest defence (his desk has Northgate's forwards and Tuesday's moment).`);
@@ -164,7 +164,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   // The selection rests on what Tuesday showed: this is the thing to be able to name before Saturday.
   const hallamLine = r.review ? '' : '';
   const tuesday = (await ben.page.evaluate(() => window.__fc.getState().room.log.map((l) => l.text))).join(' ');
-  const hallamCaught = /got in behind Hallam/.test(tuesday) || /got in behind Hallam/.test(JSON.stringify(ben.day));
+  const hallamCaught = /got in behind on Hallam's side/.test(tuesday) || /got in behind on Hallam's side/.test(JSON.stringify(ben.day));
   const hallamTired = r.physio.some((l) => /^Hallam.*short of his usual pace/.test(l));
   const out = hallamCaught ? 'Hallam' : 'Brennan';
   const why = hallamCaught

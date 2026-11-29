@@ -1,0 +1,126 @@
+import type { KitView, LineHeight, MatchPhase, TeamId } from '@fc/shared';
+
+export type Line = 'gk' | 'def' | 'mid' | 'fwd';
+
+export interface PlayerDef {
+  number: number;
+  name: string;
+  line: Line;
+  /** Lateral formation slot in team-local metres (0..68). */
+  y: number;
+  /** Top speed in metres per second. */
+  pace: number;
+  /** Seconds this player takes to act on a new instruction. */
+  reaction: number;
+  captain?: boolean;
+}
+
+export interface TeamDef {
+  name: string;
+  shortName: string;
+  kit: KitView;
+  lineHeight: LineHeight;
+  /** Exactly 11, goalkeeper first. */
+  players: PlayerDef[];
+}
+
+/** Authored scenario content: a short seeded passage of play. */
+export interface PassageDef {
+  id: string;
+  version: number;
+  title: string;
+  seed: number;
+  startClockSec: number;
+  durationSec: number;
+  score: { home: number; away: number };
+  startingPossession: TeamId;
+  home: TeamDef;
+  away: TeamDef;
+}
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** The line height this player is currently playing to. */
+  lineHeight: LineHeight;
+  /** An approved instruction this player has not reacted to yet. */
+  pendingLineHeight: LineHeight | null;
+  adoptAtTick: number;
+  /** Cannot be tackled before this tick (just received or won the ball). */
+  immuneUntilTick: number;
+}
+
+export type ShotOutcome = 'goal' | 'save' | 'wide';
+
+export interface BallState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  mode: 'owned' | 'flight' | 'loose' | 'dead';
+  ownerIdx: number;
+  lastTouchIdx: number;
+  /** Intended receiver while in flight, or -1. */
+  targetIdx: number;
+  destX: number;
+  destY: number;
+  startTick: number;
+  arriveTick: number;
+  lofted: boolean;
+  shot: ShotOutcome | null;
+  /** This player cannot collect the ball before noTouchUntilTick (he just released it). */
+  noTouchIdx: number;
+  noTouchUntilTick: number;
+}
+
+export interface RestartState {
+  kind: 'kickoff' | 'goalKick' | 'throwIn';
+  team: TeamId;
+  takerIdx: number;
+  readyTick: number;
+}
+
+/**
+ * Everything needed to continue the match. Plain JSON: a snapshot of this
+ * object plus the passage definition reproduces the same football.
+ */
+export interface MatchState {
+  version: 1;
+  tick: number;
+  phase: MatchPhase;
+  durationTicks: number;
+  rng: number;
+  score: { home: number; away: number };
+  possession: TeamId;
+  /** Index 0..10 home, 11..21 away; same order as the passage definition. */
+  players: PlayerState[];
+  ball: BallState;
+  /** The instruction each team has been given (players adopt it individually). */
+  teamLine: { home: LineHeight; away: LineHeight };
+  /** Current first presser per team (home, away), or -1. */
+  pressers: [number, number];
+  decisionAtTick: number;
+  restart: RestartState | null;
+  /** Ids of instructions already applied; applying one twice is a no-op. */
+  appliedInstructionIds: string[];
+}
+
+export type TurnoverCause = 'interception' | 'tackle' | 'loose' | 'save' | 'restart';
+
+export type SimEvent =
+  | { type: 'pass'; tick: number; from: number; to: number; through: boolean }
+  | { type: 'shot'; tick: number; by: number; outcome: ShotOutcome }
+  | { type: 'goal'; tick: number; team: TeamId; scorer: number }
+  | { type: 'turnover'; tick: number; to: TeamId; by: number; via: TurnoverCause }
+  | { type: 'adopted'; tick: number; player: number; lineHeight: LineHeight }
+  | { type: 'finished'; tick: number };
+
+export interface SimInstruction {
+  /** Unique id (the ballot id). The same id is never applied twice. */
+  id: string;
+  type: 'lineHeight';
+  team: TeamId;
+  value: LineHeight;
+}

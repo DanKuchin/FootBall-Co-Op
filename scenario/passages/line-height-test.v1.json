@@ -1,0 +1,48 @@
+{
+  "id": "line-height-test",
+  "version": 1,
+  "title": "Test passage: holding a high line",
+  "seed": 20270101,
+  "startClockSec": 3600,
+  "durationSec": 900,
+  "score": { "home": 1, "away": 1 },
+  "startingPossession": "away",
+  "home": {
+    "name": "Millfield",
+    "shortName": "MIL",
+    "kit": { "shirt": "#9c1f34", "shorts": "#f2efe6", "socks": "#9c1f34", "keeper": "#e8902a" },
+    "lineHeight": "high",
+    "players": [
+      { "number": 1, "name": "Pryce", "line": "gk", "y": 34, "pace": 6.4, "reaction": 1.0 },
+      { "number": 2, "name": "Adeyemi", "line": "def", "y": 10, "pace": 7.5, "reaction": 2.2 },
+      { "number": 5, "name": "Hallam", "line": "def", "y": 27, "pace": 6.1, "reaction": 0.4, "captain": true },
+      { "number": 6, "name": "Brennan", "line": "def", "y": 41, "pace": 7.2, "reaction": 1.6 },
+      { "number": 3, "name": "Soto", "line": "def", "y": 58, "pace": 7.6, "reaction": 2.8 },
+      { "number": 7, "name": "Finch", "line": "mid", "y": 9, "pace": 7.7, "reaction": 3.2 },
+      { "number": 4, "name": "Marlow", "line": "mid", "y": 26, "pace": 7.1, "reaction": 1.4 },
+      { "number": 8, "name": "Okoro", "line": "mid", "y": 42, "pace": 7.3, "reaction": 2.0 },
+      { "number": 11, "name": "Vance", "line": "mid", "y": 59, "pace": 7.8, "reaction": 3.5 },
+      { "number": 9, "name": "Dacre", "line": "fwd", "y": 28, "pace": 7.6, "reaction": 3.0 },
+      { "number": 10, "name": "Lindqvist", "line": "fwd", "y": 40, "pace": 7.5, "reaction": 2.5 }
+    ]
+  },
+  "away": {
+    "name": "Castleton Athletic",
+    "shortName": "CAS",
+    "kit": { "shirt": "#f4f6fb", "shorts": "#1d2c5e", "socks": "#1d2c5e", "keeper": "#35c6d6" },
+    "lineHeight": "mid",
+    "players": [
+      { "number": 1, "name": "Guerin", "line": "gk", "y": 34, "pace": 6.4, "reaction": 1.0 },
+      { "number": 2, "name": "Tanaka", "line": "def", "y": 10, "pace": 7.5, "reaction": 2.0 },
+      { "number": 4, "name": "Rowe", "line": "def", "y": 26, "pace": 7.0, "reaction": 1.2 },
+      { "number": 5, "name": "Ibekwe", "line": "def", "y": 42, "pace": 7.1, "reaction": 1.5 },
+      { "number": 3, "name": "Halloran", "line": "def", "y": 58, "pace": 7.6, "reaction": 2.4 },
+      { "number": 8, "name": "Castellan", "line": "mid", "y": 20, "pace": 7.3, "reaction": 1.8 },
+      { "number": 6, "name": "Whitlock", "line": "mid", "y": 34, "pace": 7.0, "reaction": 1.2 },
+      { "number": 10, "name": "Moreau", "line": "mid", "y": 48, "pace": 7.4, "reaction": 1.8 },
+      { "number": 7, "name": "Easton", "line": "fwd", "y": 12, "pace": 8.1, "reaction": 2.5 },
+      { "number": 9, "name": "Brandt", "line": "fwd", "y": 34, "pace": 8.0, "reaction": 2.0 },
+      { "number": 11, "name": "Sarr", "line": "fwd", "y": 56, "pace": 8.2, "reaction": 2.5 }
+    ]
+  }
+}

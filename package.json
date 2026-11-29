@@ -1,0 +1,29 @@
+{
+  "name": "football-co-op",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "sim",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,green \"npm run dev -w @fc/server\" \"npm run dev -w @fc/client\"",
+    "build": "npm run build -w @fc/client",
+    "start": "npm run start -w @fc/server",
+    "test": "vitest run",
+    "typecheck": "tsc -p shared && tsc -p sim && tsc -p server && tsc -p client",
+    "sim:stats": "tsx sim/scripts/stats.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

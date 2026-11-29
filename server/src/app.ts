@@ -1,0 +1,270 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { randomInt } from 'node:crypto';
+import { WebSocketServer, type WebSocket } from 'ws';
+import {
+  CLOSE_SUPERSEDED,
+  PROTOCOL_VERSION,
+  TICKS_PER_SECOND,
+  normalizeRoomCode,
+  type ClientMessage,
+  type ErrorCode,
+  type ServerMessage,
+} from '@fc/shared';
+import type { PassageDef } from '@fc/sim';
+import { Room, RoomError, type Member } from './room';
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const CODE_LENGTH = 4;
+const HEARTBEAT_MS = 15_000;
+const SWEEP_MS = 60_000;
+/** Rooms with nobody connected are kept this long so friends can come back. */
+const EMPTY_ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_ROOMS = 200;
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json',
+};
+
+interface Session {
+  room: Room;
+  member: Member;
+}
+
+export interface AppOptions {
+  passage: PassageDef;
+  /** Built client to serve (client/dist). Optional: in development Vite serves the client. */
+  staticDir?: string;
+  now?: () => number;
+}
+
+export interface App {
+  server: Server;
+  rooms: Map<string, Room>;
+  close(): Promise<void>;
+}
+
+export function createApp(opts: AppOptions): App {
+  const now = opts.now ?? Date.now;
+  const rooms = new Map<string, Room>();
+  const sockets = new Map<Room, Map<string, WebSocket>>();
+  const sessions = new WeakMap<WebSocket, Session>();
+  const alive = new WeakMap<WebSocket, boolean>();
+  const staticDir = opts.staticDir && existsSync(opts.staticDir) ? resolve(opts.staticDir) : null;
+
+  const server = createServer((req, res) => handleHttp(req, res));
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
+
+  function send(ws: WebSocket, msg: ServerMessage): void {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  function sendError(ws: WebSocket, code: ErrorCode, message: string): void {
+    send(ws, { type: 'error', code, message });
+  }
+
+  function broadcast(room: Room, msg: ServerMessage): void {
+    const data = JSON.stringify(msg);
+    for (const ws of sockets.get(room)?.values() ?? []) {
+      if (ws.readyState === ws.OPEN) ws.send(data);
+    }
+  }
+
+  function createRoom(): Room {
+    if (rooms.size >= MAX_ROOMS) throw new RoomError('not_allowed', 'The server is full. Try again later.');
+    let code = '';
+    do {
+      code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+    } while (rooms.has(code));
+    const room = new Room(code, opts.passage, now());
+    rooms.set(code, room);
+    sockets.set(room, new Map());
+    room.setListener({
+      roomChanged: () => broadcast(room, { type: 'room', room: room.view(now()) }),
+      frame: (frame) => broadcast(room, { type: 'frame', frame }),
+    });
+    return room;
+  }
+
+  function attach(ws: WebSocket, room: Room, member: Member): void {
+    const map = sockets.get(room)!;
+    const previous = map.get(member.id);
+    if (previous && previous !== ws) {
+      // The same member opened the room somewhere else: the newest tab wins.
+      sessions.delete(previous);
+      sendError(previous, 'superseded', 'This seat was opened in another tab.');
+      previous.close(CLOSE_SUPERSEDED, 'superseded');
+    }
+    map.set(member.id, ws);
+    sessions.set(ws, { room, member });
+    // Snapshot first, then mark connected so everyone (including this socket) gets the roster.
+    send(ws, {
+      type: 'welcome',
+      protocol: PROTOCOL_VERSION,
+      you: { memberId: member.id, token: member.token, name: member.name },
+      room: room.view(now()),
+      match: room.matchStatic(),
+      frame: room.frame(),
+    });
+    if (member.connected) broadcast(room, { type: 'room', room: room.view(now()) });
+    else room.setConnected(member.id, true, now());
+  }
+
+  function onHello(ws: WebSocket, msg: ClientMessage): void {
+    if (msg.type === 'create_room') {
+      if (typeof msg.name !== 'string') throw new RoomError('bad_request', 'Enter a display name.');
+      const room = createRoom();
+      try {
+        attach(ws, room, room.addMember(msg.name));
+      } catch (e) {
+        rooms.delete(room.code);
+        sockets.delete(room);
+        throw e;
+      }
+      return;
+    }
+    if (msg.type === 'join_room' || msg.type === 'resume') {
+      if (typeof msg.code !== 'string') throw new RoomError('bad_request', 'Enter a room code.');
+      const room = rooms.get(normalizeRoomCode(msg.code));
+      if (!room) throw new RoomError('room_not_found', 'That room does not exist any more.');
+      if (msg.type === 'join_room') {
+        if (typeof msg.name !== 'string') throw new RoomError('bad_request', 'Enter a display name.');
+        attach(ws, room, room.addMember(msg.name));
+      } else {
+        if (typeof msg.memberId !== 'string' || typeof msg.token !== 'string') {
+          throw new RoomError('bad_identity', 'This browser is not a member of that room.');
+        }
+        attach(ws, room, room.authenticate(msg.memberId, msg.token));
+      }
+      return;
+    }
+    throw new RoomError('bad_request', 'Create or join a room first.');
+  }
+
+  wss.on('connection', (ws) => {
+    alive.set(ws, true);
+    ws.on('pong', () => alive.set(ws, true));
+    ws.on('error', () => ws.terminate());
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return sendError(ws, 'bad_request', 'Text messages only.');
+      let msg: ClientMessage;
+      try {
+        msg = JSON.parse(String(data));
+        if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') throw new Error('shape');
+      } catch {
+        return sendError(ws, 'bad_request', 'Malformed message.');
+      }
+      try {
+        const session = sessions.get(ws);
+        if (!session) onHello(ws, msg);
+        else session.room.handle(session.member.id, msg, now());
+      } catch (e) {
+        if (e instanceof RoomError) sendError(ws, e.code, e.message);
+        else {
+          console.error('unhandled error handling message', e);
+          sendError(ws, 'bad_request', 'Something went wrong.');
+        }
+      }
+    });
+    ws.on('close', () => {
+      const session = sessions.get(ws);
+      if (!session) return;
+      const map = sockets.get(session.room);
+      if (map?.get(session.member.id) === ws) {
+        map.delete(session.member.id);
+        session.room.setConnected(session.member.id, false, now());
+      }
+    });
+  });
+
+  const tickTimer = setInterval(() => {
+    const t = now();
+    for (const room of rooms.values()) room.advance(t);
+  }, 1000 / TICKS_PER_SECOND);
+
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (alive.get(ws) === false) {
+        ws.terminate();
+        continue;
+      }
+      alive.set(ws, false);
+      ws.ping();
+    }
+  }, HEARTBEAT_MS);
+
+  const sweep = setInterval(() => {
+    const t = now();
+    for (const [code, room] of rooms) {
+      if (room.connectedCount() === 0 && t - room.lastActiveMs > EMPTY_ROOM_TTL_MS) {
+        rooms.delete(code);
+        sockets.delete(room);
+      }
+    }
+  }, SWEEP_MS);
+
+  function handleHttp(req: IncomingMessage, res: ServerResponse): void {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname === '/healthz') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+      return;
+    }
+    if (!staticDir || (req.method !== 'GET' && req.method !== 'HEAD')) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end(staticDir ? 'Not found' : 'Client not built. Run "npm run build", or use "npm run dev".');
+      return;
+    }
+    let rel: string;
+    try {
+      rel = normalize(decodeURIComponent(url.pathname));
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    let file = join(staticDir, rel);
+    if (file !== staticDir && !file.startsWith(staticDir + sep)) {
+      res.writeHead(403).end();
+      return;
+    }
+    const isFile = (f: string) => existsSync(f) && statSync(f).isFile();
+    if (!isFile(file)) {
+      // Asset paths 404; anything else is the single-page app.
+      if (extname(rel)) {
+        res.writeHead(404, { 'content-type': 'text/plain' });
+        res.end('Not found');
+        return;
+      }
+      file = join(staticDir, 'index.html');
+    }
+    const immutable = rel.startsWith(`${sep}assets${sep}`);
+    res.writeHead(200, {
+      'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    if (req.method === 'HEAD') res.end();
+    else createReadStream(file).pipe(res);
+  }
+
+  return {
+    server,
+    rooms,
+    close: () =>
+      new Promise<void>((done) => {
+        clearInterval(tickTimer);
+        clearInterval(heartbeat);
+        clearInterval(sweep);
+        for (const ws of wss.clients) ws.terminate();
+        wss.close(() => server.close(() => done()));
+      }),
+  };
+}

@@ -1,5 +1,7 @@
 # Recorded two-seat week: run XUSD
 
+> **Pre-fix recording.** This run was played on match engine 3, before the goalkeeper defect it exposed was fixed. Tuesday's 1–2 includes a goal that engine 4 does not allow (a forward tackling the goalkeeper in his own area). It is kept as the evidence of how that defect was found, not as a picture of the current game. The first run on the fixed engine is `docs/playtests/QSUB.md`.
+
 **Run** `XUSD-1795990266605` · scenario `captain-decision` v2 · save format 4 · match engine 3 · seeds 48151623 (Tuesday) / 42108642 (Saturday), neither played before · spell 240 s, deadline 300 s, club day 240 s · normal speed, no restart, no pause.
 
 **Result** Tuesday MIL 1–2 CAS · Saturday MIL 1–1 NOR. Duration 11 min 49 s from sitting down to the end of the week.

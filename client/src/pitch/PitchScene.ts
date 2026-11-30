@@ -445,14 +445,25 @@ export class PitchScene extends Phaser.Scene {
 
     // Banners (goal, save, new instruction).
     this.banners = this.banners.filter((bn) => now - bn.startMs < bn.durMs);
-    for (const bn of this.banners) {
+    // The biggest news gets its place first; anything it would cover moves clear of it, so a
+    // result (SAVED, GOAL) and the duel that led to it can both be read.
+    const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const order = [...this.banners].sort((a, c) => c.lines[0]!.scale - a.lines[0]!.scale || a.startMs - c.startMs);
+    for (const bn of order) {
       const age = now - bn.startMs;
-      if (bn.blink && age < 1400 && Math.floor(age / 140) % 2 === 1) continue;
       const widths = bn.lines.map((l) => textWidth(l.text, l.scale));
       const boxW = Math.max(...widths) + 12;
       const boxH = bn.lines.reduce((sum, l) => sum + l.scale * 5 + 4, 0) + 6;
       const x = Math.round(Phaser.Math.Clamp(bn.x - boxW / 2, 2, P.viewW - boxW - 2));
-      const y = Math.round(Phaser.Math.Clamp(bn.y - boxH / 2, 2, P.viewH - boxH - 2));
+      let y = Math.round(Phaser.Math.Clamp(bn.y - boxH / 2, 2, P.viewH - boxH - 2));
+      for (let tries = 0; tries < 6; tries++) {
+        const hit = placed.find((r) => x < r.x + r.w + 2 && x + boxW + 2 > r.x && y < r.y + r.h + 2 && y + boxH + 2 > r.y);
+        if (!hit) break;
+        const below = hit.y + hit.h + 3;
+        y = below + boxH <= P.viewH - 2 ? below : hit.y - boxH - 3;
+      }
+      placed.push({ x, y, w: boxW, h: boxH });
+      if (bn.blink && age < 1400 && Math.floor(age / 140) % 2 === 1) continue;
       over.fillStyle(INK, 0.88);
       over.fillRect(x, y, boxW, boxH);
       over.fillStyle(bn.lines[0]!.color, 1);

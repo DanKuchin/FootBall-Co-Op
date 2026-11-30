@@ -532,6 +532,7 @@
   "loan": {
     "from": "Fenwick Town",
     "feeK": 150,
+    "unseenFeeK": 60,
     "until": "the end of the season",
     "pitch": "They will play him every week in the division below and pay all of his wages."
   }

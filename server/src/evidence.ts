@@ -63,6 +63,8 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
   const sp = spellText(sc);
   const clip = (id: string) => (ins.clips.some((c) => c.id === id) ? id : undefined);
   const { captainHigh: high, captainDeep: deep, successor, firm: iFirm, lead: iLead, castleton } = ins;
+  const out = castleton.out;
+  const oneIn = (a: number, b: number) => (a <= 0 ? 'never' : `one time in ${Math.max(1, Math.round(b / a))}`);
 
   return [
     // ---- Recruitment
@@ -136,7 +138,7 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       lines: [
         `${castleton.pressShots} of their ${plural(castleton.shots, 'shot')} in those ${plural(castleton.spells, 'spell')} came within ten seconds of winning it there.`,
         `Tonight's live vote is how we get out. We start by playing through them: we keep the ball when it works, and lose it near our own goal when it does not.`,
-        `Going over them skips the press. It becomes a header for ${ourTarget.name} and a fight for what drops.`,
+        `Going over them skips the press: a header for ${ourTarget.name} and a fight for what drops. What is left behind their press when a side does play through it is the analyst's to show.`,
         `We have barely defended deep (${plural(deep.spells, 'spell')}), so nobody can promise what that does. A deep line asks more of whoever heads it away; a high line asks more of whoever has to turn and run.`,
       ],
       basis: basis(castleton, `of ${sc.opponent.name} against another side`, sp),
@@ -195,6 +197,19 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       clipId: clip('header'),
     },
     {
+      id: 'ana-through',
+      role: 'analysis',
+      title: `What ${sc.opponent.name}'s press leaves behind`,
+      headline: `A side that passed its way through ${sc.opponent.name}'s press arrived with about ${Math.round(out.shortGoalSide / Math.max(1, out.shortEscaped))} defenders left to beat; going long, it kept the ball about ${oneIn(out.longKept, out.longBalls)}.`,
+      lines: [
+        `Playing short from its own third, that side lost the ball before halfway ${plural(out.shortLost, 'time')} and got out ${plural(out.shortEscaped, 'time')}. From those ${out.shortEscaped} it reached ${sc.opponent.name}'s final third ${plural(out.shortEntries, 'time')} and had ${plural(out.shortShots, 'shot')}.`,
+        `It hit ${plural(out.longBalls, 'long ball')} from the back and had the ball afterwards ${plural(out.longKept, 'time')}. From those ${out.longKept} it reached the final third ${plural(out.longEntries, 'time')} and had ${plural(out.longShots, 'shot')}.`,
+        `That was another side, with its own players. It says what the press gives up, not how well we would do it.`,
+      ],
+      basis: basis(castleton, `of ${sc.opponent.name} against another side`, sp),
+      clipId: clip('through'),
+    },
+    {
       id: 'ana-exposed',
       role: 'analysis',
       title: 'Where they get at him',
@@ -224,6 +239,8 @@ export interface DayFacts {
   incident: { clipId: string; clock: string; text: string } | null;
   promiseTerms: string | null;
   captainAtClub: boolean;
+  /** The uncertain signing, if the club can still do it before the team sheet goes in. */
+  leadOpen: boolean;
 }
 
 /** One short item per department for the club day, built from what actually happened. */
@@ -236,14 +253,33 @@ export function buildDayEvidence(sc: RescueScenario, ins: Insights, f: DayFacts)
   const duels = (p: { headersWon: number; headersLost: number; racesFaced: number; racesLost: number }) =>
     `contested ${plural(p.headersWon + p.headersLost, 'header')} and won ${p.headersWon}; ${p.racesFaced ? `${plural(p.racesFaced, 'ball')} went in behind on his side and the runner got to ${p.racesLost} first` : 'no ball went in behind on his side'}`;
   return [
-    {
-      id: 'day-rec',
-      role: 'recruitment',
-      title: 'Where the money stands',
-      headline: `Nothing is on the table for Saturday: we hold ${money(f.cashK)} and have ${money(f.wageRoomK)} a week of wage room.`,
-      lines: ['The window is open, but no deal can be done in time for this match. The eleven comes from who is here.'],
-      basis: 'The accounts as they stand today.',
-    },
+    f.leadOpen
+      ? {
+          // The board sold and waited: whether to finish that business before Saturday is recruitment's to bring.
+          id: 'day-rec',
+          role: 'recruitment',
+          title: `${sc.lead.player.name}: still there to be done`,
+          headline: `${sc.lead.from} will still sell ${sc.lead.player.name} for ${money(sc.lead.feeK)}, until the team sheet goes in. He could start on Saturday without one session alongside this back four.`,
+          lines: [
+            `We hold ${money(f.cashK)} and have ${money(f.wageRoomK)} a week of wage room. He would cost ${money(sc.lead.feeK)} and ${money(sc.lead.wageK)} a week.`,
+            `Signing him does not pick him: that is a separate vote. Not signing him today means going to ${opp.name} with who is here, and the deal is gone.`,
+            `Nobody has seen him in our back four. Only ${plural(ins.lead.spells, 'spell')} of his have been watched at all.`,
+          ],
+          basis: `A second phone call to ${sc.lead.from} this morning.`,
+        }
+      : {
+          // No deal to do: what recruitment owns this week is the offer its own contacts are about to make.
+          id: 'day-rec',
+          role: 'recruitment',
+          title: `${sc.loan.from} are sending a scout`,
+          headline: `${sc.loan.from}'s scout will be at Saturday's match to watch ${f.kid.name}. If he plays, expect a loan offer of about ${money(sc.loan.feeK)} on Monday; if he does not, about ${money(sc.loan.unseenFeeK ?? Math.round(sc.loan.feeK * 0.4))}.`,
+          lines: [
+            `They would also cover his wages. Whether to let him go is Monday's vote; whether they see him is decided by Thursday's team sheet.`,
+            `On Saturday the notebook is yours: note up to five moments during the match and they come back as clips for Monday's decision.`,
+            `We hold ${money(f.cashK)} and have ${money(f.wageRoomK)} a week of wage room. No signing can be done in time for this match.`,
+          ],
+          basis: `A call from ${sc.loan.from}'s head of recruitment. The figures are what he said, not an offer in writing.`,
+        },
     {
       id: 'day-tac',
       role: 'tactics',
@@ -299,6 +335,10 @@ export interface MondayFacts {
   centreBacksLeft: number;
   cashK: number;
   incident: { clipId: string; clock: string; text: string } | null;
+  /** What the loan pays, which depends on whether their scout saw him on Saturday. */
+  loanFeeK: number;
+  /** The clock times recruitment noted during Saturday's match. */
+  notes: string[];
 }
 
 /**
@@ -348,8 +388,15 @@ export function buildMondayEvidence(sc: RescueScenario, f: MondayFacts): Evidenc
       id: 'mon-rec',
       role: 'recruitment',
       title: `${loan.from}'s offer`,
-      headline: `${loan.from} will take ${kid.name} on loan until ${loan.until}, pay ${money(loan.feeK)} and cover his wages.`,
-      lines: [loan.pitch, `If he goes we have ${f.centreBacksLeft} centre-back${f.centreBacksLeft === 1 ? '' : 's'} for the run-in and ${money(f.cashK + loan.feeK)} in the bank.`],
+      headline: `${loan.from} will take ${kid.name} on loan until ${loan.until}, pay ${money(f.loanFeeK)} and cover his wages.`,
+      lines: [
+        loan.pitch,
+        f.playedSaturday
+          ? `Their scout watched him on Saturday. This is their price for a player they have seen.`
+          : `Their scout came on Saturday and he did not play. ${money(f.loanFeeK)} is what they will pay for a player they have not seen; it would have been ${money(loan.feeK)}.`,
+        f.notes.length ? `Your notebook from Saturday has ${plural(f.notes.length, 'moment')} (${f.notes.join(', ')}). They are at the TV.` : `You noted nothing on Saturday.`,
+        `If he goes we have ${f.centreBacksLeft} centre-back${f.centreBacksLeft === 1 ? '' : 's'} for the run-in and ${money(f.cashK + f.loanFeeK)} in the bank.`,
+      ],
       basis: 'Written offer. They want an answer today.',
     },
     {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,9 @@ class Client {
   match: MatchStatic | null = null;
   errors: string[] = [];
   closeCode: number | null = null;
+  /** Voice set-up messages relayed to this socket, and the last positions it was sent. */
+  rtc: Array<{ from: string; data: unknown }> = [];
+  where: Array<[string, number, number]> = [];
   private waiters: Array<() => void> = [];
 
   constructor(url: string) {
@@ -35,6 +38,8 @@ class Client {
         this.match = msg.match;
         this.frame = msg.frame;
       } else if (msg.type === 'error') this.errors.push(msg.code);
+      else if (msg.type === 'rtc') this.rtc.push({ from: msg.from, data: msg.data });
+      else if (msg.type === 'where') this.where = msg.at;
       this.wake();
     });
     this.ws.on('close', (code) => {
@@ -83,7 +88,12 @@ describe('room server over WebSocket', () => {
 
   const start = async () => {
     store = new SaveStore(join(dir, 'saves.db'));
-    app = createApp({ world: testWorld(), store });
+    app = createApp({
+      world: testWorld(),
+      store,
+      ice: [{ urls: 'stun:stun.example.test:3478' }],
+      demos: { thursday: JSON.parse(readFileSync(new URL('../../scenario/demos/thursday.v1.save.json', import.meta.url), 'utf8')) },
+    });
     await new Promise<void>((ok) => app.server.listen(0, '127.0.0.1', ok));
     url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/ws`;
   };
@@ -181,6 +191,56 @@ describe('room server over WebSocket', () => {
     await ana2.until(() => ana2.frame!.tick >= ben2.frame!.tick, 'ana catches up');
     await ben2.until(() => ben2.frame!.tick >= ana2.frame!.tick, 'same tick');
     expect(ben2.frame).toEqual(ana2.frame);
+  });
+
+  it('passes voice set-up to the one member it is for, shows who is walking, and never needs the audio', async () => {
+    const [ana, ben, cy] = [await connect(), await connect(), await connect()];
+    ana.send({ type: 'create_room', name: 'Ana' });
+    await ana.until(() => !!ana.welcome, 'welcome');
+    expect(ana.welcome!.ice).toEqual([{ urls: 'stun:stun.example.test:3478' }]);
+    const code = ana.room!.code;
+    for (const [c, name] of [[ben, 'Ben'], [cy, 'Cy']] as const) {
+      c.send({ type: 'join_room', code, name });
+      await c.until(() => !!c.welcome, 'welcome');
+    }
+    const id = (c: Client) => c.welcome!.you.memberId;
+    // A real offer is a few kilobytes: bigger than anything else a browser sends us.
+    const offer = { sid: 'abc', description: { type: 'offer', sdp: 'v=0\r\n' + 'a=candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host\r\n'.repeat(60) } };
+    ana.send({ type: 'rtc', to: id(ben), data: offer });
+    await ben.until(() => ben.rtc.length === 1, 'the offer to reach Ben');
+    expect(ben.rtc[0]).toEqual({ from: id(ana), data: offer });
+    ana.send({ type: 'rtc', to: 'nobody', data: offer });
+    ana.send({ type: 'rtc', to: id(ana), data: offer });
+    ana.send({ type: 'mic', state: 'on' });
+    await cy.until(() => cy.room!.members[0]!.mic === 'on', 'Ana\'s microphone to show');
+    expect(cy.rtc).toEqual([]);
+    expect(ana.rtc).toEqual([]);
+    expect(ana.errors).toEqual([]);
+
+    ana.send({ type: 'open_meeting' });
+    await ben.until(() => ben.room!.phase === 'meeting', 'the meeting');
+    ben.send({ type: 'walk', x: 266, y: 122 });
+    await ana.until(() => ana.where.some(([who, x]) => who === id(ben) && x > 215), 'Ana to see Ben walking');
+    await ana.until(() => ana.room!.members[1]!.at === 'analysis', 'Ben to arrive', 8000);
+    ben.send({ type: 'bell' });
+    await cy.until(() => cy.room!.voice.mode === 'all' && cy.room!.voice.bell?.byId === id(ben), 'the bell');
+  });
+
+  it('starts a demo room from the saved Tuesday, and refuses a demo it does not have', async () => {
+    const [sam, jo, other] = [await connect(), await connect(), await connect()];
+    sam.send({ type: 'create_room', name: 'Sam', demo: 'thursday' });
+    await sam.until(() => !!sam.welcome, 'welcome');
+    expect(sam.room).toMatchObject({ phase: 'review', fixture: 1, lastResult: expect.stringMatching(/1–1/) });
+    expect(sam.room!.code).not.toBe('DEMO');
+    jo.send({ type: 'join_room', code: sam.room!.code, name: 'Jo' });
+    await jo.until(() => !!jo.welcome, 'welcome');
+    await sam.until(() => sam.room!.members.length === 2 && sam.room!.members.every((m) => m.roles.length === 2), 'two departments each');
+    sam.send({ type: 'next_day' });
+    await jo.until(() => jo.room!.phase === 'clubday', 'Thursday');
+    expect(jo.room!.replays.some((r) => /Brennan's side/.test(r.text))).toBe(true);
+    other.send({ type: 'create_room', name: 'Other', demo: 'friday' as never });
+    await other.until(() => other.errors.length === 1, 'a refusal');
+    expect(other.errors).toEqual(['bad_request']);
   });
 
   it('tells a player plainly when a room was saved by a version it can no longer open', async () => {

@@ -37,7 +37,9 @@ function VoteBadge({ ballot, memberId }: { ballot: BallotView; memberId: string 
 }
 
 /** The four chairs: who is here, what they run, and how they have voted. */
-export function Seats({ members, youId, ballot, seats = 4 }: { members: MemberView[]; youId: string; ballot: BallotView | null; seats?: number }) {
+const SEAT_WHERE: Record<string, string> = { table: 'at the table', tv: 'at the TV', recruitment: 'recruitment desk', tactics: 'tactics board', development: 'academy board', analysis: "analyst's desk" };
+
+export function Seats({ members, youId, ballot, seats = 4, where = false }: { members: MemberView[]; youId: string; ballot: BallotView | null; seats?: number; where?: boolean }) {
   const chairs: Array<MemberView | null> = Array.from({ length: seats }, (_, i) => members.find((m) => m.seat === i) ?? null);
   return (
     <section className="panel">
@@ -53,7 +55,9 @@ export function Seats({ members, youId, ballot, seats = 4 }: { members: MemberVi
               </span>
               <span className="seat-note">
                 {!m.connected ? 'away' : m.roles.length ? m.roles.map((r) => ROLE_SHORT[r]).join(' + ') : 'no department yet'}
+                {where && m.connected && <em className="seat-where"> · {m.at ? SEAT_WHERE[m.at] : 'walking'}</em>}
               </span>
+              {m.connected && m.mic !== 'off' && <i className={`mic ${m.mic}`} title={m.mic === 'on' ? 'Microphone on' : 'Muted'} />}
               {ballot && <VoteBadge ballot={ballot} memberId={m.id} />}
             </li>
           ) : (
@@ -228,7 +232,12 @@ export function Report({
       </p>
       <h4>{card.title}</h4>
       <p className="headline">{card.headline}</p>
-      <details>
+      <details
+        onToggle={(e) => {
+          // Only counted: lets a session say afterwards whose evidence actually got read.
+          if ((e.currentTarget as HTMLDetailsElement).open) connection.sendQuiet({ type: 'look', evidenceId: card.id });
+        }}
+      >
         <summary>The evidence ({card.lines.length})</summary>
         <ul>
           {card.lines.map((line) => (

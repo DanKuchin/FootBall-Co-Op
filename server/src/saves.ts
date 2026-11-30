@@ -7,11 +7,12 @@ import type { RoomSave } from './room';
 //   3  adds private preferences, the Monday loan decision, and the match-engine
 //      version each fixture was played under
 //   4  adds how each side gets the ball out from the back (Tuesday's live decision)
+//   5  adds what each member waited for and looked at (where people stand is never saved)
 //
 // A save is migrated one version at a time when it is loaded. Versions that
 // cannot be brought forward are refused with a message a player can read.
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export class IncompatibleSave extends Error {
   constructor(message: string) {
@@ -38,6 +39,10 @@ const steps: Record<number, (save: Loose) => void> = {
     // Version 3 had no build-up instruction: both sides mixed short and long as they saw fit.
     if (save.match) save.match.teamBuildup ??= { home: 'mixed', away: 'mixed' };
     save.saveVersion = 4;
+  },
+  4: (save) => {
+    save.usage = {};
+    save.saveVersion = 5;
   },
 };
 

@@ -88,6 +88,9 @@ function Lobby({ busy, error }: { busy: boolean; error: string | null }) {
             <button className="btn primary wide" disabled={!validName || busy} onClick={() => connection.createRoom(name)}>
               {busy ? 'Connecting…' : 'Create room'}
             </button>
+            <button className="btn wide" data-testid="demo-thursday" disabled={!validName || busy} onClick={() => connection.createRoom(name, 'thursday')}>
+              Or start on Thursday: pick Saturday's team (10 minutes)
+            </button>
             <div className="divider">or join a friend</div>
             <form
               className="join-row"

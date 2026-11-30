@@ -30,6 +30,21 @@ The live decision is how to get out: play through their press, or go over it. Ev
 | Reyes | play through the press | 2.6 a spell | 45 (0.05 goals a spell) | 10.0 a spell |  |  |
 | Reyes | go over the press | 1.8 a spell | 17 (0.02 goals a spell) | 9.8 a spell | -1.5 ± 2.9 (not clear of zero) | +0.4 ± 3.4 (not clear of zero) |
 
+### What each way out leads to
+
+Every possession that starts in our own third is followed to its end. "Got out" means one of ours had the ball at his feet past halfway (playing short) or brought a long ball under control beyond the centre circle (going long). "Left to beat" is how many of their outfield players were still between the ball and their goal at that moment.
+
+| Centre-back | Plan | Possessions starting in our third | Played short throughout: lost before halfway / got out | After getting out short: reached their third / shots / worth | Left to beat | Long balls from the back: header won / ours next | After a long ball we kept: reached their third / shots / worth | Left to beat |
+|---|---|---|---|---|---|---|---|---|
+| Hallam | play through the press | 7.7 a spell | 2.1 / 4.5 a spell (69% got out) | 89% / 0.31 each / 0.028 goals each | 3.9 | 0.9 a spell: 66% / 14% | 50% / 0.25 each / 0.031 goals each | 3.2 |
+| Hallam | go over the press | 7.2 a spell | 0.4 / 1.2 a spell (76% got out) | 89% / 0.31 each / 0.025 goals each | 3.8 | 5.7 a spell: 62% / 35% | 73% / 0.29 each / 0.027 goals each | 3.5 |
+| Maddox | play through the press | 8.0 a spell | 2.2 / 4.7 a spell (68% got out) | 92% / 0.34 each / 0.029 goals each | 3.9 | 0.9 a spell: 74% / 13% | 71% / 0.07 each / 0.008 goals each | 3.4 |
+| Maddox | go over the press | 7.8 a spell | 0.4 / 1.0 a spell (70% got out) | 93% / 0.29 each / 0.024 goals each | 3.9 | 6.3 a spell: 65% / 34% | 66% / 0.22 each / 0.020 goals each | 3.4 |
+| Varga | play through the press | 7.4 a spell | 1.9 / 4.5 a spell (70% got out) | 91% / 0.31 each / 0.028 goals each | 3.9 | 0.8 a spell: 69% / 21% | 48% / 0.10 each / 0.007 goals each | 3.1 |
+| Varga | go over the press | 7.4 a spell | 0.3 / 0.9 a spell (73% got out) | 91% / 0.30 each / 0.028 goals each | 3.8 | 6.1 a spell: 65% / 31% | 66% / 0.25 each / 0.022 goals each | 3.5 |
+| Reyes | play through the press | 7.9 a spell | 2.2 / 4.7 a spell (68% got out) | 89% / 0.37 each / 0.033 goals each | 4.0 | 0.8 a spell: 65% / 18% | 53% / 0.18 each / 0.022 goals each | 3.1 |
+| Reyes | go over the press | 8.2 a spell | 0.4 / 1.1 a spell (73% got out) | 91% / 0.31 each / 0.028 goals each | 3.9 | 6.6 a spell: 66% / 36% | 70% / 0.23 each / 0.019 goals each | 3.5 |
+
 Headers in the captain's slot (won of contested), playing through / going over: Hallam 170 of 288 / 164 of 276; Maddox 109 of 312 / 127 of 306; Varga 210 of 364 / 171 of 333; Reyes 110 of 342 / 107 of 330.
 
 ## Saturday: Northgate, who sit deep and break

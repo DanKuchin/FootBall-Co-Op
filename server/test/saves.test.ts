@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Room } from '../src/room';
+import { ENGINE_VERSION } from '@fc/sim';
 import { IncompatibleSave, SAVE_VERSION, migrateSave } from '../src/saves';
 import { testWorld } from './helpers';
 
@@ -46,7 +47,7 @@ describe('saves from older builds', () => {
     expect(view.preferences).toMatchObject({ mine: null, lodgedIds: [] });
     // Nobody had chosen how to build up in that version: both sides did as they saw fit, and still do.
     expect(room.match.teamBuildup).toEqual({ home: 'mixed', away: 'mixed' });
-    expect(room.toSave().saveVersion).toBe(4);
+    expect(room.toSave().saveVersion).toBe(SAVE_VERSION);
   });
 
   it('keeps an old match\'s numbers but will not pretend to replay it under a different engine', () => {
@@ -76,3 +77,76 @@ describe('saves from older builds', () => {
     expect(() => Room.fromSave(otherScenario, testWorld(), 1)).toThrow(/different scenario \(captain-decision v1\)/);
   });
 });
+
+describe('the Thursday demo', () => {
+  const template = JSON.parse(readFileSync(new URL('../../scenario/demos/thursday.v1.save.json', import.meta.url), 'utf8'));
+
+  it('is a week saved straight after Tuesday, on the current engine, with nobody in the chairs', () => {
+    expect(template.members).toEqual([]);
+    expect(template.phase).toBe('review');
+    // If this fails the engine has changed and the demo's match can no longer be replayed: run `npm run demo:make`.
+    expect(template.records[0].engine).toBe(ENGINE_VERSION);
+    expect(typeof template.records[0].seed).toBe('number');
+  });
+
+  it('gives a new board the clip, the fitness report, the promise and something for recruitment', () => {
+    let now = 5_000_000;
+    const room = Room.fromTemplate(template, 'DEMO', testWorld(), now);
+    const run = (ms: number) => {
+      for (let t = 0; t < ms; t += 50) room.advance((now += 50));
+    };
+    const [sam, jo] = ['Sam', 'Jo'].map((n) => {
+      const m = room.addMember(n);
+      room.setConnected(m.id, true, now);
+      return m;
+    }) as [ReturnType<Room['addMember']>, ReturnType<Room['addMember']>];
+    // Two people, two departments each, without anyone having to choose.
+    expect([sam.roles.length, jo.roles.length]).toEqual([2, 2]);
+    let view = room.view(now, sam.id);
+    expect(view.review!.headline).toBe('Millfield 1–1 Castleton Athletic');
+    expect(view.review!.incidents.some((i) => /got in behind on Brennan's side/.test(i.text))).toBe(true);
+    expect(view.decisions.map((d) => `${d.label}: ${d.passed}`)).toEqual(expect.arrayContaining(['Promise Reyes a start: true']));
+
+    room.handle(sam.id, { type: 'next_day' }, now);
+    view = room.view(now, sam.id);
+    expect(view.phase).toBe('clubday');
+    const clip = view.replays.find((r) => /got in behind on Brennan's side/.test(r.text))!;
+    expect(clip).toBeTruthy();
+    expect(view.physio.join(' ')).toMatch(/Hallam \(34\): fit to start, but about \d+% short of his usual pace/);
+    expect(view.physio.at(-1)).toMatch(/pushed up, a centre-back has to turn and chase/);
+    expect(view.promises[0]).toMatchObject({ status: 'due' });
+    const all = [...view.desk, ...room.view(now, jo.id).desk];
+    expect(all.find((c) => c.id === 'day-rec')!.headline).toMatch(/scout will be at Saturday's match to watch Reyes/);
+
+    // The clip plays, from the TV, exactly as it was on Tuesday.
+    const walk = (m: { id: string }, x: number, y: number) => {
+      room.handle(m.id, { type: 'walk', x, y }, now);
+      run(4000);
+    };
+    walk(jo, 160, 66);
+    room.handle(jo.id, { type: 'play_clip', clipId: clip.clipId }, now);
+    expect(room.view(now, sam.id).tv!.title).toMatch(/Brennan's side/);
+    run(16_000);
+
+    // And the week goes on: a team, a training focus, Saturday.
+    for (const m of [sam, jo]) room.handle(m.id, { type: 'prefer', a: null, b: null, training: null }, now);
+    walk(jo, 140, 158);
+    const pass = (actionId: Parameters<Room['handle']>[1] extends infer M ? (M extends { type: 'propose'; actionId: infer A } ? A : never) : never) => {
+      room.handle(jo.id, { type: 'propose', actionId }, now);
+      room.handle(sam.id, { type: 'vote', ballotId: room.ballot!.id, choice: 'yes' }, now);
+    };
+    pass('select:reyes:brennan');
+    pass('train:recovery');
+    pass('day.close');
+    run(200);
+    expect(room.phase).toBe('matchday');
+    expect(room.view(now, sam.id).lineup.map((x) => x.name)).toEqual(['Pryce', 'Adeyemi', 'Hallam', 'Reyes', 'Soto']);
+    const informed = (() => {
+      room.handle(sam.id, { type: 'kick_off' }, now);
+      run(testWorld().sc.fixtureTwo.passage.durationSec * 1000 + 300);
+      return room.view(now, sam.id).review!.informed;
+    })();
+    expect(informed.join(' ')).toMatch(/Shown on the TV that day: 63:04: Easton got in behind on Brennan's side\./);
+  });
+});
+

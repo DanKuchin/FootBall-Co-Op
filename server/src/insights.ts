@@ -1,5 +1,5 @@
 import { TICKS_PER_SECOND, type MatchFrame, type MatchStatic, type TeamId, type TeamView } from '@fc/shared';
-import { elevenFrom, hostEleven, runPassage, toFrame, type PassageDef, type PlayerDef, type SimEvent, type TeamDef } from '@fc/sim';
+import { elevenFrom, emptyBuildups, hostEleven, runPassage, toFrame, watchBuildups, type BuildupRecord, type PassageDef, type PlayerDef, type SimEvent, type TeamDef } from '@fc/sim';
 import { passageFor } from './club';
 import { type RescueScenario } from './scenario';
 
@@ -36,12 +36,16 @@ export interface Watch {
   /** How often the opposing side won the ball in the other half, and how many of its shots followed within ten seconds. */
   highRegains: number;
   pressShots: number;
+  /** What became of the watched side's own attempts to get out of its third. */
+  out: BuildupRecord;
 }
 
 export interface Clip {
   id: string;
   title: string;
   frames: MatchFrame[];
+  /** The two elevens in it, when they are not our December side. */
+  match?: MatchStatic;
 }
 
 export interface Insights {
@@ -103,14 +107,17 @@ const emptyWatch = (): Watch => ({
   theirHeadersLost: 0,
   highRegains: 0,
   pressShots: 0,
+  out: emptyBuildups(),
 });
 
 /** Watch `spells` spells, spread across the given matches, and count what the player in `slot` did. */
 function watch(matches: PassageDef[], slot: number, line: 'high' | 'deep', spells: number, seedBase: number): Watch {
   const w = emptyWatch();
   for (let r = 0; r < spells; r++) {
-    const def = matches[r % matches.length]!;
-    const { stats } = runPassage(def, { seed: seedBase + r * 7919, line });
+    const def = { ...matches[r % matches.length]!, seed: seedBase + r * 7919 };
+    const outs = watchBuildups(def, 'home');
+    const { stats } = runPassage(def, { line, onTick: outs.onTick });
+    for (const k of Object.keys(w.out) as Array<keyof BuildupRecord>) w.out[k] += outs.record[k];
     w.spells++;
     w.headersWon += stats.headers[slot]?.won ?? 0;
     w.headersLost += stats.headers[slot]?.lost ?? 0;
@@ -155,6 +162,29 @@ function findClip(matches: PassageDef[], seedBase: number, id: string, title: st
   return null;
 }
 
+/** A past match in which a side played short through a press, got past halfway and made something of it. */
+function findEscape(matches: PassageDef[], seedBase: number, id: string, title: string): Clip | null {
+  const before = 7 * TICKS_PER_SECOND;
+  const after = 8 * TICKS_PER_SECOND;
+  for (let r = 0; r < 40; r++) {
+    const run = { ...matches[0]!, seed: seedBase + 2_000_003 + r * 104_729 };
+    const frames: MatchFrame[] = [];
+    const outs = watchBuildups(run, 'home');
+    runPassage(run, {
+      line: 'high',
+      onTick: (s, events) => {
+        if (s.tick % 2 === 0) frames.push(toFrame(run, s, 0));
+        outs.onTick(s, events);
+      },
+    });
+    const best = outs.moments.filter((m) => m.kind === 'short' && m.entered && m.shots > 0 && m.tick > before).sort((a, b) => b.xg - a.xg)[0];
+    if (!best) continue;
+    const cut = frames.filter((f) => f.tick >= best.tick - before && f.tick <= best.tick + after);
+    if (cut.length > 40) return { id, title, frames: cut, match: toStatic(run) };
+  }
+  return null;
+}
+
 export function computeInsights(sc: RescueScenario, plan: WatchPlan = sc.archive.runs): Insights {
   const slot = sc.xi.indexOf(sc.captainId);
   const seedBase = sc.passage.seed + 500_009;
@@ -176,6 +206,9 @@ export function computeInsights(sc: RescueScenario, plan: WatchPlan = sc.archive
   if (header) clips.push(header);
   const behind = findClip(decemberWithCaptain, seedBase, 'behind', 'December: caught by a ball in behind', (e) => e.type === 'received' && e.through && e.by >= 11);
   if (behind) clips.push(behind);
+  // The other side of the press: what is left when a team passes its way through it.
+  const through = findEscape(visiting(1), seedBase, 'through', `${sc.opponent.name} away: their press played through`);
+  if (through) clips.push(through);
 
   return {
     captainHigh: watch(decemberWithCaptain, slot, 'high', plan.captainHigh, seedBase),

@@ -1,7 +1,9 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { formatClock } from '@fc/shared';
 import { connection, type ConnState } from './connection';
-import { LobbyView, MeetingView } from './MeetingView';
+import { LobbyView } from './MeetingView';
+import { BoardroomView, VoiceBar } from './room/BoardroomView';
+import { voice } from './voice';
 import { LineDiagram } from './PixelAvatar';
 import { BallotPaper, Eleven, Minutes, Seats, VoteBar, castVote } from './parts';
 import { seatColor } from './seats';
@@ -44,6 +46,10 @@ export function RoomScreen({ state }: { state: ConnState }) {
   }, [state.notice]);
 
   const canVote = !!ballot && online && ballot.eligible.includes(you.memberId) && !ballot.votes[you.memberId];
+
+  // Voice follows the room: who is here, who has a microphone, and who hears whom.
+  useEffect(() => voice.update(room, you.memberId), [room, you.memberId]);
+  useEffect(() => () => voice.update(null, null), []);
 
   // Vote without taking your eyes off what you are reading or watching.
   useEffect(() => {
@@ -111,7 +117,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
 
       {meeting && voteBar}
       {room.phase === 'lobby' && <LobbyView state={state} />}
-      {meeting && <MeetingView state={state} />}
+      {meeting && <BoardroomView state={state} />}
       {(room.phase === 'matchday' || room.phase === 'review') && <MatchView state={state} voteBar={voteBar} />}
       {room.phase === 'done' && (
         <div className="week-done" data-testid="week">
@@ -125,6 +131,14 @@ export function RoomScreen({ state }: { state: ConnState }) {
                 <li key={line}>{line}</li>
               ))}
             </ol>
+            <p className="paper-kicker">How the session went</p>
+            <ul className="week-lines" data-testid="usage">
+              {room.meta.usage.map((u) => (
+                <li key={u.name}>
+                  {u.name} spent {u.waitedSec} s waiting on someone else, and opened {u.lookedOwn} of their own reports and {u.lookedOthers} of another department's.
+                </li>
+              ))}
+            </ul>
             <p className="paper-note">
               Saved. Come back to room {room.code} with the same browser and it will be here. Run {room.code} · {room.meta.scenario} v
               {room.meta.scenarioVersion} · save format {room.meta.saveVersion} · engine {room.meta.engine}.
@@ -252,6 +266,16 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                     </ul>
                   </section>
                 )}
+                {review.informed.length > 0 && (
+                  <section className="before" data-testid="informed">
+                    <p className="eyebrow">What was in front of the board when it picked the team</p>
+                    <ul className="happened">
+                      {review.informed.map((c) => (
+                        <li key={c}>{c}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 {review.incidents.length > 0 && (
                   <div className="incidents">
                     <p className="eyebrow">Watch it again and argue</p>
@@ -329,6 +353,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
 
       <aside className="side">
         <Seats members={room.members} youId={you.memberId} ballot={room.ballot} />
+        <VoiceBar room={room} youId={you.memberId} bell={false} />
 
         <section className="panel">
           <h3 className="plate">{room.instruction.title}</h3>
@@ -381,6 +406,23 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           <p className="alert" role="alert">
             {state.notice.text}
           </p>
+        )}
+
+        {room.notebook && (
+          <section className="panel" data-testid="notebook">
+            <h3 className="plate">The notebook</h3>
+            {room.notebook.yours ? (
+              <>
+                <p className="small">Recruitment's job today: note the moments the board should see again at the next meeting.</p>
+                <button className="btn wide" disabled={!online || board.phase !== 'live' || room.notebook.left === 0} onClick={() => connection.send({ type: 'mark' })}>
+                  Note this moment ({room.notebook.left} left)
+                </button>
+              </>
+            ) : (
+              <p className="small muted">{room.notebook.keeper ? `${room.notebook.keeper} (recruitment) is keeping notes for the next meeting.` : 'Nobody is keeping notes.'}</p>
+            )}
+            {room.notebook.notes.length > 0 && <p className="small">Noted: {room.notebook.notes.join(', ')}</p>}
+          </section>
         )}
 
         {room.moments.length > 0 && (

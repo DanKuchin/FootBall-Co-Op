@@ -50,6 +50,10 @@ export interface AppOptions {
   /** Built client to serve (client/dist). Optional: in development Vite serves the client. */
   staticDir?: string;
   now?: () => number;
+  /** Saved weeks a new room can start from, by name. */
+  demos?: Record<string, unknown>;
+  /** Servers that help two browsers reach each other for voice (STUN, and TURN for strict networks). */
+  ice?: Array<{ urls: string | string[]; username?: string; credential?: string }>;
 }
 
 export interface App {
@@ -67,7 +71,8 @@ export function createApp(opts: AppOptions): App {
   const staticDir = opts.staticDir && existsSync(opts.staticDir) ? resolve(opts.staticDir) : null;
 
   const server = createServer((req, res) => handleHttp(req, res));
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
+  // Big enough for the voice set-up two browsers exchange through us; everything else is tiny.
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 
   function send(ws: WebSocket, msg: ServerMessage): void {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
@@ -107,6 +112,7 @@ export function createApp(opts: AppOptions): App {
       callout: (callout) => broadcast(room, { type: 'callout', callout }),
       matchChanged: (match, frame) => broadcast(room, { type: 'match', match, frame }),
       dirty: () => unsaved.add(room),
+      where: (at) => broadcast(room, { type: 'where', at }),
     });
   }
 
@@ -127,13 +133,21 @@ export function createApp(opts: AppOptions): App {
     }
   }
 
-  function createRoom(): Room {
+  function createRoom(demo?: string): Room {
     if (rooms.size >= MAX_ROOMS) throw new RoomError('not_allowed', 'The server is full. Try again later.');
     let code = '';
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     } while (rooms.has(code) || opts.store?.has(code));
-    const room = new Room(code, opts.world, now());
+    const template = demo === undefined ? null : opts.demos?.[demo];
+    if (demo !== undefined && !template) throw new RoomError('bad_request', 'That demo is not available on this server.');
+    let room: Room;
+    try {
+      room = template ? Room.fromTemplate(template, code, opts.world, now()) : new Room(code, opts.world, now());
+    } catch (e) {
+      if (e instanceof IncompatibleSave) throw new RoomError('save_incompatible', `The demo could not be opened. ${e.message}`);
+      throw e;
+    }
     adopt(room);
     return room;
   }
@@ -158,6 +172,7 @@ export function createApp(opts: AppOptions): App {
       room: room.view(now(), member.id),
       match: screen.match,
       frame: screen.frame,
+      ice: opts.ice ?? [],
     });
     if (member.connected) broadcastRoom(room);
     else room.setConnected(member.id, true, now());
@@ -166,7 +181,7 @@ export function createApp(opts: AppOptions): App {
   function onHello(ws: WebSocket, msg: ClientMessage): void {
     if (msg.type === 'create_room') {
       if (typeof msg.name !== 'string') throw new RoomError('bad_request', 'Enter a display name.');
-      const room = createRoom();
+      const room = createRoom(typeof msg.demo === 'string' ? msg.demo : undefined);
       try {
         attach(ws, room, room.addMember(msg.name));
       } catch (e) {
@@ -210,7 +225,11 @@ export function createApp(opts: AppOptions): App {
       try {
         const session = sessions.get(ws);
         if (!session) onHello(ws, msg);
-        else session.room.handle(session.member.id, msg, now());
+        else if (msg.type === 'rtc') {
+          // Voice set-up goes from one member's browser to another's, and nowhere else. The server never hears the audio.
+          const peer = typeof msg.to === 'string' && msg.to !== session.member.id ? sockets.get(session.room)?.get(msg.to) : undefined;
+          if (peer) send(peer, { type: 'rtc', from: session.member.id, data: msg.data });
+        } else session.room.handle(session.member.id, msg, now());
       } catch (e) {
         if (e instanceof RoomError) sendError(ws, e.code, e.message);
         else {

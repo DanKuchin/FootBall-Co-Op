@@ -5,7 +5,7 @@ import { seatColor } from './seats';
 
 const BODY = ['.JJWTWJJ.', 'JJJJTJJJJ'];
 
-const FACES: Array<{ rows: string[]; hair: string; skin: string; jacket: string }> = [
+export const FACES: Array<{ rows: string[]; hair: string; skin: string; jacket: string }> = [
   {
     rows: ['..HHHHH..', '.HHHHHHH.', '.HSSSSSH.', '.SESSSES.', '.SSSSSSS.', '..SSMSS..', '...SSS...'],
     hair: '#2a1c14',

@@ -16,4 +16,5 @@ export {
   validatePassage,
 } from './engine';
 export * from './stats';
+export * from './buildups';
 export * from './lineup';

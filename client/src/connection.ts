@@ -107,6 +107,11 @@ export class Connection {
   private frameListeners = new Set<(f: MatchFrame) => void>();
   private pingListeners = new Set<(p: PingView) => void>();
   private calloutListeners = new Set<(c: CalloutView) => void>();
+  private rtcListeners = new Set<(from: string, data: unknown) => void>();
+  /** Where everyone stands in the boardroom, as the server last said. Read by the room's canvas every frame. */
+  positions = new Map<string, [number, number]>();
+  /** Servers that help two browsers find each other for voice. */
+  ice: RTCIceServer[] = [];
   private ws: WebSocket | null = null;
   private seat: (Seat & { code: string }) | null = null;
   private retryTimer: number | null = null;
@@ -139,14 +144,26 @@ export class Connection {
     return () => this.calloutListeners.delete(fn);
   }
 
+  /** Voice set-up from another member's browser. */
+  onRtc(fn: (from: string, data: unknown) => void): () => void {
+    this.rtcListeners.add(fn);
+    return () => this.rtcListeners.delete(fn);
+  }
+
+  /** Send without complaint if the line is down: for chatter that is worthless a second later. */
+  sendQuiet(msg: ClientMessage): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
   private set(patch: Partial<ConnState>): void {
+    if (patch.room) for (const m of patch.room.members) this.positions.set(m.id, m.pos);
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn();
   }
 
-  createRoom(name: string): void {
+  createRoom(name: string, demo?: 'thursday'): void {
     this.rememberName(name);
-    this.open({ type: 'create_room', name }, 'connecting');
+    this.open(demo ? { type: 'create_room', name, demo } : { type: 'create_room', name }, 'connecting');
   }
 
   joinRoom(code: string, name: string): void {
@@ -227,6 +244,8 @@ export class Connection {
           writeSeat(code, { memberId: msg.you.memberId, token: msg.you.token });
           if (roomCodeFromUrl() !== code) history.replaceState(null, '', `?room=${code}`);
           this.lastFrame = null;
+          this.ice = msg.ice;
+          this.positions.clear();
           this.set({
             status: 'online',
             you: { memberId: msg.you.memberId, name: msg.you.name },
@@ -255,6 +274,12 @@ export class Connection {
           break;
         case 'callout':
           for (const fn of this.calloutListeners) fn(msg.callout);
+          break;
+        case 'where':
+          for (const [id, x, y] of msg.at) this.positions.set(id, [x, y]);
+          break;
+        case 'rtc':
+          for (const fn of this.rtcListeners) fn(msg.from, msg.data);
           break;
         case 'error':
           if (msg.code === 'superseded') break; // handled on close

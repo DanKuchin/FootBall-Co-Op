@@ -7,9 +7,12 @@ import {
   ENGINE_VERSION,
   LEGS,
   buildPassage,
+  emptyBuildups,
   emptyChannel,
   legCost,
   runPassage,
+  watchBuildups,
+  type BuildupRecord,
   type ChannelRecord,
   type PassageDef,
   type ShotSource,
@@ -96,6 +99,8 @@ interface Result {
   headersWon: number;
   headersLost: number;
   sources: Record<ShotSource, { shots: number; xg: number }>;
+  /** What became of our attempts to get out of our own third. */
+  out: BuildupRecord;
 }
 
 function measure(plan: Plan): Result {
@@ -103,6 +108,7 @@ function measure(plan: Plan): Result {
   const r: Result = {
     plan, valueFor: 0, valueAgainst: 0, we: [], they: [], by2: 0, by1: 0, by0: 0, behind: 0, shotsFor: 0, shotsAgainst: 0, thirdFor: 0, thirdAgainst: 0, theirHighRegains: 0,
     chA: emptyChannel(), chB: emptyChannel(), headersWon: 0, headersLost: 0,
+    out: emptyBuildups(),
     sources: { behind: { shots: 0, xg: 0 }, press: { shots: 0, xg: 0 }, cross: { shots: 0, xg: 0 }, long: { shots: 0, xg: 0 }, other: { shots: 0, xg: 0 } },
   };
   const add = (into: ChannelRecord, from?: ChannelRecord) => {
@@ -110,7 +116,10 @@ function measure(plan: Plan): Result {
     for (const k of Object.keys(into) as Array<keyof ChannelRecord>) into[k] += from[k];
   };
   for (let i = 0; i < RUNS; i++) {
-    const { stats } = runPassage(def, { seed: def.seed + i * 7919, line: plan.line });
+    const run = { ...def, seed: def.seed + i * 7919 };
+    const watch = watchBuildups(run, 'home');
+    const { stats } = runPassage(run, { line: plan.line, onTick: watch.onTick });
+    for (const k of Object.keys(r.out) as Array<keyof BuildupRecord>) r.out[k] += watch.record[k];
     r.valueFor += stats.home.xg;
     r.valueAgainst += stats.away.xg;
     r.we.push(1 - stats.home.noGoal);
@@ -202,8 +211,27 @@ for (let i = 0; i < tue.length; i += 2) {
   }
 }
 w();
+w('### What each way out leads to');
+w();
+w('Every possession that starts in our own third is followed to its end. "Got out" means one of ours had the ball at his feet past halfway (playing short) or brought a long ball under control beyond the centre circle (going long). "Left to beat" is how many of their outfield players were still between the ball and their goal at that moment.');
+w();
+w('| Centre-back | Plan | Possessions starting in our third | Played short throughout: lost before halfway / got out | After getting out short: reached their third / shots / worth | Left to beat | Long balls from the back: header won / ours next | After a long ball we kept: reached their third / shots / worth | Left to beat |');
+w('|---|---|---|---|---|---|---|---|---|');
+for (const r of tue) {
+  const o = r.out;
+  const of = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : 'n/a');
+  const per = (a: number, b: number, d = 2) => (b ? (a / b).toFixed(d) : 'n/a');
+  const short = o.shortLost + o.shortEscaped;
+  w(`| ${r.plan.label} | ${planName(r.plan)} | ${avg(o.started, 1)} a spell | ${avg(o.shortLost, 1)} / ${avg(o.shortEscaped, 1)} a spell (${of(o.shortEscaped, short)} got out) | ${of(o.shortEntries, o.shortEscaped)} / ${per(o.shortShots, o.shortEscaped)} each / ${per(o.shortXg, o.shortEscaped, 3)} goals each | ${per(o.shortGoalSide, o.shortEscaped, 1)} | ${avg(o.longBalls, 1)} a spell: ${of(o.longHeadersWon, o.longHeadersWon + o.longHeadersLost)} / ${of(o.longKept, o.longBalls)} | ${of(o.longEntries, o.longKept)} / ${per(o.longShots, o.longKept)} each / ${per(o.longXg, o.longKept, 3)} goals each | ${per(o.longGoalSide, o.longKept, 1)} |`);
+}
+w();
 w(`Headers in the captain's slot (won of contested), playing through / going over: ${[0, 2, 4, 6].map((i) => `${tue[i]!.plan.label} ${tue[i]!.headersWon} of ${tue[i]!.headersWon + tue[i]!.headersLost} / ${tue[i + 1]!.headersWon} of ${tue[i + 1]!.headersWon + tue[i + 1]!.headersLost}`).join('; ')}.`);
 w();
+
+if (process.env.ONLY === 'tuesday') {
+  console.log(out.join('\n'));
+  process.exit(0);
+}
 
 // --------------------------------------------------------------- Saturday
 w(`## Saturday: ${sc.fixtureTwo.opponent.name}, who sit deep and break`);

@@ -42,7 +42,19 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   };
   /** Read for as long as that many words take. */
   const read = async (n) => sleep((n / WPM) * 60000);
-  const propose = (p, label) => p.page.getByRole('button', { name: label, exact: true }).click();
+  /** Walk to a station in the boardroom and wait to arrive. */
+  const go = async (p, station) => {
+    if ((await p.page.getByTestId(`station-${station}`).count()) > 0) return;
+    await p.page.getByTestId(`go-${station}`).click();
+    await p.page.getByTestId(`station-${station}`).waitFor({ timeout: 10000 });
+  };
+  /** The station a report is read at: its department's. */
+  const deskOf = (id) => ({ rec: 'recruitment', tac: 'tactics', dev: 'development', ana: 'analysis' })[/(rec|tac|dev|ana)/.exec(id)[1]];
+  /** Proposals are made at the meeting table (during a match there is no room to walk in). */
+  const propose = async (p, label) => {
+    if ((await p.page.getByTestId('boardroom').count()) > 0) await go(p, 'table');
+    await p.page.getByRole('button', { name: label, exact: true }).click();
+  };
   const vote = async (p, choice) => {
     await p.page.getByTestId('ballot').waitFor();
     // Read the exact terms before voting.
@@ -82,7 +94,10 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   const form = async (p, ids) => {
     const extra = p.desk.filter((c) => ids.includes(c.id)).reduce((n, c) => n + words(c.lines.join(' ')) + words(c.basis), 0);
     await read(p.head + extra);
-    for (const id of ids) await p.page.getByTestId(`report-${id}`).locator('summary').click();
+    for (const id of ids) {
+      await go(p, deskOf(id));
+      await p.page.getByTestId(`report-${id}`).locator('summary').click();
+    }
     p.readyAt = Date.now();
     return Math.round((p.readyAt - opened) / 1000);
   };
@@ -91,8 +106,11 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await shot(ana, '01-ana-desk-read.png');
 
   // --- They disagree ---------------------------------------------------------------
+  await go(ana, 'recruitment');
   await ana.page.getByTestId('report-rec-firm').getByRole('button', { name: 'Put on the table' }).click();
+  await go(ben, 'analysis');
   await ben.page.getByTestId('report-ana-prevents').getByRole('button', { name: 'Put on the table' }).click();
+  await Promise.all([go(ana, 'table'), go(ben, 'table')]);
   say('Ana tables the Maddox deal; Ben tables what Hallam prevents. Each reads the other\'s first sentence.');
   await read(60);
   await propose(ana, 'Sell Hallam to Harbour City');
@@ -211,6 +229,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await propose(ana, 'Turn Fenwick Town down');
   await vote(ben, 'yes');
   await ana.page.getByTestId('week').waitFor({ timeout: 30000 });
+  await ben.page.getByTestId('week').waitFor({ timeout: 30000 }); // both seats have the finished week before it is written down
   r = await room(ben);
   for (const line of r.week) console.log(`      week: ${line}`);
   note('Whole flow', `${at()} from sitting down to the end of the week`);

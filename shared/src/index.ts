@@ -140,6 +140,96 @@ export interface MemberView {
   seat: number;
   /** Departments this member runs. One vote however many they hold. */
   roles: RoleId[];
+  /** Where they are standing in the boardroom, and which station that is (if any). */
+  pos: [number, number];
+  at: StationId | null;
+  /** Their microphone, as they last reported it. 'off' means they have not joined voice. */
+  mic: MicState;
+}
+
+// --------------------------------------------------------------- boardroom
+
+/** Places in the boardroom where something can be read or done. Each department has one. */
+export type StationId = 'table' | 'tv' | RoleId;
+export type MicState = 'off' | 'on' | 'muted';
+
+/**
+ * The boardroom, in the pixels it is drawn in. The server walks everyone
+ * around it; the client only draws where the server says they are.
+ */
+export const BOARDROOM = {
+  w: 320,
+  h: 180,
+  /** Where the wall ends and the floor begins. */
+  floorTop: 54,
+  /** Walking speed in pixels a second: wall to wall in about three seconds. */
+  speed: 90,
+  /** How close to a station's spot counts as being at it. */
+  reach: 20,
+  stations: {
+    tactics: { x: 62, y: 76, label: 'Tactics board' },
+    tv: { x: 160, y: 76, label: 'The TV' },
+    development: { x: 258, y: 76, label: 'Academy board' },
+    recruitment: { x: 54, y: 122, label: 'Recruitment desk' },
+    analysis: { x: 266, y: 122, label: "Analyst's desk" },
+    table: { x: 160, y: 132, label: 'The meeting table' },
+  } as Record<StationId, { x: number; y: number; label: string }>,
+  /** The table itself (nobody walks through it) and how near it you sit. */
+  table: { x0: 122, y0: 118, x1: 198, y1: 146, reach: 18 },
+  /** Chairs: where members start, by seat. */
+  chairs: [
+    [110, 132],
+    [210, 132],
+    [140, 158],
+    [180, 158],
+  ] as Array<[number, number]>,
+  /**
+   * Voice: full volume up to `full` pixels apart, silent from `none`. Short enough that every
+   * station is its own conversation, and that you have to walk up to someone to talk in passing.
+   */
+  hear: { full: 26, none: 46 },
+  /** How long the bell opens the whole room, in seconds. */
+  bellSec: 20,
+} as const;
+
+/** Which station a spot in the room belongs to, if any. */
+export function stationAt(x: number, y: number): StationId | null {
+  const t = BOARDROOM.table;
+  if (x > t.x0 - t.reach && x < t.x1 + t.reach && y > t.y0 - t.reach && y < t.y1 + t.reach) return 'table';
+  let best: StationId | null = null;
+  let bd: number = BOARDROOM.reach;
+  for (const [id, s] of Object.entries(BOARDROOM.stations) as Array<[StationId, { x: number; y: number }]>) {
+    if (id === 'table') continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d <= bd) {
+      bd = d;
+      best = id;
+    }
+  }
+  return best;
+}
+
+export type VoiceMode = 'near' | 'all';
+
+/**
+ * How well one member hears another, 0..1. Standing at the same station is
+ * one conversation; otherwise it fades with distance. With the whole room
+ * open (a vote, the bell, a match) everyone hears everyone.
+ */
+export function hearing(mode: VoiceMode, a: { pos: [number, number]; at: StationId | null }, b: { pos: [number, number]; at: StationId | null }): number {
+  if (mode === 'all') return 1;
+  if (a.at && a.at === b.at) return 1;
+  const d = Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]);
+  const { full, none } = BOARDROOM.hear;
+  return d <= full ? 1 : d >= none ? 0 : (none - d) / (none - full);
+}
+
+export interface VoiceView {
+  mode: VoiceMode;
+  /** Why the whole room is open, when it is. */
+  why: string;
+  /** The bell, while it is still ringing. */
+  bell: null | { byId: string; secondsLeft: number };
 }
 
 export interface RoleView {
@@ -224,6 +314,8 @@ export interface ReviewView {
   happened: string[];
   /** What each member privately wanted before the board talked, once the team sheet is in. */
   before: string[];
+  /** What was in front of the board when it picked the team: reports on the table, clips shown, the physio. A record, not a reason. */
+  informed: string[];
   /** Moments from this match that anyone can put on the TV. */
   incidents: Array<{ clipId: string; clock: string; text: string }>;
   /** The football numbers behind it. */
@@ -262,6 +354,8 @@ export interface RunMeta {
   daySec: number;
   /** Final scores of the matches played so far. */
   results: string[];
+  /** Per member: seconds spent waiting on someone else, and how many of their own and of other departments' reports they opened. */
+  usage: Array<{ name: string; waitedSec: number; lookedOwn: number; lookedOthers: number }>;
 }
 
 /** A member pointing at a spot on the pitch for everyone to see. Not stored. */
@@ -331,6 +425,14 @@ export interface RoomView {
   desk: EvidenceCard[];
   /** Evidence someone has put in front of the whole board. */
   table: SharedCard[];
+  /** Another department's reports, while you stand at its station with whoever runs it. They are showing you. */
+  visiting: EvidenceCard[];
+  /** Who hears whom right now. */
+  voice: VoiceView;
+  /** Moments from the last match that anyone can put back on the TV between matches. */
+  replays: Array<{ clipId: string; clock: string; text: string }>;
+  /** During a match: the notebook recruitment keeps. Null when there is no match on. */
+  notebook: null | { yours: boolean; keeper: string; left: number; notes: string[] };
   lineup: LineupSlot[];
   /** Centre-backs at the club who are not in the eleven. */
   bench: LineupSlot[];
@@ -427,7 +529,8 @@ export interface MatchFrame {
 // --------------------------------------------------------------- protocol
 
 export type ClientMessage =
-  | { type: 'create_room'; name: string }
+  /** `demo` starts from a saved week instead of the beginning: 'thursday' is the day after the first match. */
+  | { type: 'create_room'; name: string; demo?: 'thursday' }
   | { type: 'join_room'; code: string; name: string }
   | { type: 'resume'; code: string; memberId: string; token: string }
   | { type: 'claim_role'; role: RoleId }
@@ -440,7 +543,18 @@ export type ClientMessage =
   | { type: 'restart_passage' }
   | { type: 'ping'; x: number; y: number }
   | { type: 'propose'; actionId: ActionId }
-  | { type: 'vote'; ballotId: string; choice: VoteChoice };
+  | { type: 'vote'; ballotId: string; choice: VoteChoice }
+  /** Walk to a spot in the boardroom. */
+  | { type: 'walk'; x: number; y: number }
+  /** Ring the bell: the whole room hears everyone for a short while. */
+  | { type: 'bell' }
+  | { type: 'mic'; state: MicState }
+  /** Voice set-up between two browsers, passed on untouched to `to`. */
+  | { type: 'rtc'; to: string; data: unknown }
+  /** "I opened this report": only counted, so a session can say whose evidence got used. */
+  | { type: 'look'; evidenceId: string }
+  /** Recruitment's matchday job: note this moment, to bring back as a clip at the next meeting. */
+  | { type: 'mark' };
 
 export type ErrorCode =
   | 'bad_request'
@@ -459,12 +573,17 @@ export type ServerMessage =
       room: RoomView;
       match: MatchStatic;
       frame: MatchFrame;
+      /** Servers that help two browsers find each other for voice. */
+      ice: Array<{ urls: string | string[]; username?: string; credential?: string }>;
     }
   | { type: 'room'; room: RoomView }
   | { type: 'match'; match: MatchStatic; frame: MatchFrame }
   | { type: 'frame'; frame: MatchFrame }
   | { type: 'ping'; ping: PingView }
   | { type: 'callout'; callout: CalloutView }
+  /** Where everyone in the boardroom is standing: [memberId, x, y]. Sent while anyone is walking. */
+  | { type: 'where'; at: Array<[string, number, number]> }
+  | { type: 'rtc'; from: string; data: unknown }
   | { type: 'error'; code: ErrorCode; message: string };
 
 /** WebSocket close code used when the same member connects from another tab. */

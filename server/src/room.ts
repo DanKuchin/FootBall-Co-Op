@@ -38,7 +38,13 @@ import {
   type TeamId,
   type TrainingId,
   type VoteChoice,
+  BOARDROOM,
+  stationAt,
+  type MicState,
+  type StationId,
+  type VoiceView,
 } from '@fc/shared';
+import { planPath, stepAlong, type Spot } from './boardroom';
 import {
   ENGINE_VERSION,
   addEvent,
@@ -80,7 +86,20 @@ export interface Member {
   seat: number;
   roles: RoleId[];
   lastPingMs: number;
+  /** Where they stand in the boardroom, where they are walking to, and the station they are at. Not saved. */
+  pos: Spot;
+  path: Spot[];
+  at: StationId | null;
+  mic: MicState;
 }
+
+/** A member as the room keeps it between sessions. */
+type SavedMember = Pick<Member, 'id' | 'token' | 'name' | 'seat' | 'roles'>;
+
+const chairOf = (seat: number): Spot => [...BOARDROOM.chairs[seat % BOARDROOM.chairs.length]!];
+const seated = (m: SavedMember): Pick<Member, 'pos' | 'path' | 'at' | 'mic'> => ({ pos: chairOf(m.seat), path: [], at: 'table', mic: 'off' });
+/** Phases spent in the boardroom itself, on your feet. */
+const WALKABLE: RoomPhase[] = ['meeting', 'aftermath', 'clubday', 'monday'];
 
 export class RoomError extends Error {
   constructor(
@@ -101,6 +120,8 @@ export interface RoomListener {
   matchChanged(match: MatchStatic, frame: MatchFrame): void;
   /** Something worth saving happened. */
   dirty(): void;
+  /** Someone is walking: where everyone stands now. */
+  where?(at: Array<[string, number, number]>): void;
 }
 
 /** What the room needs to know about the world. Computed once per server. */
@@ -139,6 +160,10 @@ interface FixtureRecord {
   finished: boolean;
   /** The match-engine version it was played under. Only the same engine can replay it exactly. */
   engine: number;
+  /** The seed it was played from. Absent in older saves, which used the scenario's own. */
+  seed?: number;
+  /** Moments recruitment noted during the match, to bring back as clips. */
+  marks?: Array<{ tick: number; clock: string; by: string }>;
 }
 
 type Stage = 'meeting' | 'match1' | 'day' | 'match2' | 'monday';
@@ -162,16 +187,20 @@ interface Decision {
   proposer: string;
   votes: Array<{ name: string; choice: VoteChoice }>;
   when: string;
+  /** For Thursday's votes: what was on the table and what had been shown on the TV when it was taken. */
+  seen?: { table: string[]; clips: string[] };
 }
 
 /** Everything needed to bring a room back after the server restarts. */
 export interface RoomSave {
-  saveVersion: 4;
+  saveVersion: 5;
   code: string;
   scenarioId: string;
   scenarioVersion: number;
   phase: RoomPhase;
-  members: Array<Omit<Member, 'connected' | 'lastPingMs'>>;
+  members: SavedMember[];
+  usage: Record<string, { waitMs: number; looks: string[] }>;
+  clipsShown?: string[];
   club: ClubState;
   /** The eleven and captain the current passage was built from. */
   xi: string[];
@@ -248,6 +277,16 @@ export class Room {
     cues: Array<{ tick: number; who: number; text: string; good: boolean }>;
   } | null = null;
   private tvSeq = 0;
+  private lastWalkMs: number | null = null;
+  private whereTick = 0;
+  private bell: { byId: string; untilMs: number } | null = null;
+  private lastUsageMs: number | null = null;
+  /** Per member: time spent waiting on others, and which reports they opened. */
+  private usage: Record<string, { waitMs: number; looks: string[] }> = {};
+  /** Clips put on the TV since the current meeting began. */
+  private clipsShown: string[] = [];
+  /** Set for a room started from a template: nobody picked a department, so they are dealt out evenly. */
+  private evenShares = false;
   private listener: RoomListener | null = null;
 
   constructor(
@@ -300,6 +339,7 @@ export class Room {
       seat: this.members.length,
       roles: [],
       lastPingMs: 0,
+      ...seated({ id: '', token: '', name, seat: this.members.length, roles: [] }),
     };
     this.members.push(member);
     this.addLog('room', `${name} joined the board.`);
@@ -346,6 +386,14 @@ export class Room {
       if (!none || most.roles.length < 2) break;
       none.roles.push(most.roles.pop()!);
     }
+    // A board that walked into someone else's week chose nothing, so share the work evenly.
+    while (this.evenShares) {
+      const order = [...this.members].sort((a, b) => b.roles.length - a.roles.length || b.seat - a.seat);
+      const most = order[0]!;
+      const fewest = order.at(-1)!;
+      if (most.roles.length - fewest.roles.length < 2) break;
+      fewest.roles.push(most.roles.pop()!);
+    }
   }
 
   // ------------------------------------------------------------ intentions
@@ -377,8 +425,102 @@ export class Room {
         return this.propose(member, msg.actionId, nowMs);
       case 'vote':
         return this.vote(member, msg.ballotId, msg.choice);
+      case 'walk':
+        return this.walk(member, msg.x, msg.y);
+      case 'bell':
+        return this.ringBell(member, nowMs);
+      case 'mic':
+        return this.setMic(member, msg.state);
+      case 'look':
+        return this.look(member, msg.evidenceId);
+      case 'mark':
+        return this.mark(member);
       default:
         throw new RoomError('bad_request', 'Unexpected message.');
+    }
+  }
+
+  // ------------------------------------------------------------ boardroom
+
+  private walk(member: Member, x: unknown, y: unknown): void {
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new RoomError('bad_request', 'Walk where?');
+    if (!WALKABLE.includes(this.phase)) return; // everyone is at the TV, or not in the room yet
+    member.path = planPath(member.pos, [x, y]);
+  }
+
+  /** Put everyone back in their chairs (the board has come back from a match). */
+  private seatEveryone(): void {
+    for (const m of this.members) Object.assign(m, seated(m), { mic: m.mic });
+  }
+
+  private advanceWalking(nowMs: number): void {
+    const dt = Math.min(250, Math.max(0, nowMs - (this.lastWalkMs ?? nowMs)));
+    this.lastWalkMs = nowMs;
+    let moved = false;
+    let arrived = false;
+    for (const m of this.members) {
+      if (!m.path.length) continue;
+      m.pos = stepAlong(m.pos, m.path, (BOARDROOM.speed * dt) / 1000);
+      moved = true;
+      const at = stationAt(m.pos[0], m.pos[1]);
+      if (at !== m.at) {
+        m.at = at;
+        arrived = true;
+      }
+    }
+    if (moved && (this.whereTick++ % 2 === 0 || arrived)) this.listener?.where?.(this.members.map((m) => [m.id, Math.round(m.pos[0]), Math.round(m.pos[1])]));
+    // What a member can read and who hears whom depend on where people stand.
+    if (arrived) this.listener?.roomChanged();
+    if (this.bell && nowMs >= this.bell.untilMs) {
+      this.bell = null;
+      this.listener?.roomChanged();
+    }
+  }
+
+  private ringBell(member: Member, nowMs: number): void {
+    if (!WALKABLE.includes(this.phase)) return;
+    if (this.bell) return; // it is already ringing
+    this.bell = { byId: member.id, untilMs: nowMs + BOARDROOM.bellSec * 1000 };
+    this.addLog('room', `${member.name} rang the bell.`);
+    this.listener?.roomChanged();
+  }
+
+  private setMic(member: Member, state: unknown): void {
+    if (state !== 'off' && state !== 'on' && state !== 'muted') throw new RoomError('bad_request', 'Unknown microphone state.');
+    if (member.mic === state) return;
+    member.mic = state;
+    this.listener?.roomChanged();
+  }
+
+  /** Who hears whom: near each other while the board is spread around the room, everyone when it acts as one. */
+  private voice(nowMs: number): VoiceView {
+    const bell = this.bell ? { byId: this.bell.byId, secondsLeft: Math.max(0, Math.ceil((this.bell.untilMs - nowMs) / 1000)) } : null;
+    if (!WALKABLE.includes(this.phase)) {
+      return { mode: 'all', why: this.phase === 'matchday' || this.phase === 'review' ? 'Match voice: everyone hears everyone.' : 'Everyone hears everyone.', bell: null };
+    }
+    if (this.ballot) return { mode: 'all', why: 'A vote is open: the whole room hears it.', bell };
+    if (bell) return { mode: 'all', why: `${this.members.find((m) => m.id === bell.byId)?.name ?? 'Someone'} rang the bell: the whole room is listening.`, bell };
+    return { mode: 'near', why: '', bell: null };
+  }
+
+  /** The reports a member is being shown: another department's, at its station, with whoever runs it standing there. */
+  private visiting(member: Member): EvidenceCard[] {
+    const at = member.at;
+    if (!WALKABLE.includes(this.phase) || !at || at === 'table' || at === 'tv' || member.roles.includes(at)) return [];
+    const holder = this.members.find((m) => m.roles.includes(at));
+    if (!holder || !holder.connected || holder.at !== at) return [];
+    return this.cards().filter((c) => c.role === at);
+  }
+
+  private look(member: Member, evidenceId: unknown): void {
+    if (typeof evidenceId !== 'string') throw new RoomError('bad_request', 'Unknown report.');
+    const card = this.cards().find((c) => c.id === evidenceId);
+    const visible = card && (member.roles.includes(card.role) || this.shared.some((s) => s.evidenceId === card.id) || this.visiting(member).includes(card));
+    if (!visible) return;
+    const u = (this.usage[member.id] ??= { waitMs: 0, looks: [] });
+    if (!u.looks.includes(card.id)) {
+      u.looks.push(card.id);
+      this.listener?.dirty();
     }
   }
 
@@ -444,20 +586,52 @@ export class Room {
 
   /** Rebuild the passage a fixture was played with. */
   private defOf(r: FixtureRecord): PassageDef {
-    return passageFor(this.sc, r.fixture, r.xi, r.captainId, { freshness: r.freshness, training: r.training });
+    const def = passageFor(this.sc, r.fixture, r.xi, r.captainId, { freshness: r.freshness, training: r.training });
+    return r.seed === undefined ? def : { ...def, seed: r.seed };
+  }
+
+  /** How many moments recruitment may note in one match. */
+  private static readonly NOTES = 5;
+
+  /** Recruitment's matchday job: note a moment worth showing the board at the next meeting. */
+  private mark(member: Member): void {
+    const rec = this.record;
+    if (this.phase !== 'matchday' || this.match.phase !== 'live' || !rec) throw new RoomError('not_allowed', 'Notes are taken while the match is on.');
+    if (!member.roles.includes('recruitment')) throw new RoomError('not_allowed', 'The notebook is recruitment\'s on matchday.');
+    const marks = (rec.marks ??= []);
+    if (marks.length >= Room.NOTES) throw new RoomError('not_allowed', `The notebook holds ${Room.NOTES} moments a match.`);
+    if (marks.some((m) => this.match.tick - m.tick < 3 * TICKS_PER_SECOND)) return; // a double click
+    const clock = formatClock(this.clockSec());
+    marks.push({ tick: this.match.tick, clock, by: member.name });
+    this.addLog('room', `${member.name} noted ${clock} for the next meeting.`);
+    this.listener?.roomChanged();
+    this.listener?.dirty();
   }
 
   private playClip(member: Member, clipId: string, nowMs: number): void {
     if (typeof clipId !== 'string') throw new RoomError('bad_request', 'Unknown clip.');
     if (!['meeting', 'aftermath', 'review', 'clubday', 'monday'].includes(this.phase)) throw new RoomError('not_allowed', 'Clips are for meetings and reviews.');
     if (this.tv) throw new RoomError('not_allowed', 'A clip is already playing.');
+    if (WALKABLE.includes(this.phase) && member.at !== 'tv') throw new RoomError('not_allowed', 'Clips are played from the TV. Walk over to it.');
     const run = 100_000 + ++this.tvSeq;
     let title: string;
     let frames: MatchFrame[];
     let match: MatchStatic;
     let cues: Array<{ tick: number; who: number; text: string; good: boolean }> = [];
+    const noted = /^mark:([12]):(\d+)$/.exec(clipId);
     const incident = /^incident:([12]):(\d+)$/.exec(clipId);
-    if (incident) {
+    if (noted) {
+      // A moment recruitment wrote down during the match.
+      const r = this.records[Number(noted[1]) - 1];
+      const m = r?.marks?.[Number(noted[2])];
+      if (!r || !m) throw new RoomError('bad_request', 'Unknown clip.');
+      if (r.engine !== ENGINE_VERSION) throw new RoomError('not_allowed', 'That match was played under an older version of the match engine. It can no longer be replayed.');
+      const def = this.defOf(r);
+      frames = replayFrames(def, r.instructions, Math.max(1, m.tick - 160), m.tick + 60, run);
+      cues = r.incidents.filter((x) => x.duel && x.tick >= m.tick - 160 && x.tick <= m.tick + 60).map((x) => ({ tick: x.tick, ...x.duel! }));
+      match = toStatic(def);
+      title = `${m.clock}: noted by ${m.by}`;
+    } else if (incident) {
       // A moment from one of this week's matches: play the match back around it. Anyone may show it.
       const r = this.records[Number(incident[1]) - 1];
       const inc = r?.incidents[Number(incident[2])];
@@ -482,11 +656,12 @@ export class Room {
         throw new RoomError('not_allowed', 'Only the analyst can play that clip until it is on the table.');
       }
       frames = clip.frames.map((f) => ({ ...f, run, phase: 'live' as const }));
-      match = this.world.insights.clipStatic;
+      match = clip.match ?? this.world.insights.clipStatic;
       title = clip.title;
     }
     if (!frames.length) throw new RoomError('bad_request', 'That clip is empty.');
     this.tv = { title, byId: member.id, startedAtMs: nowMs, sent: 0, run, frames, match, cues };
+    if (!this.clipsShown.includes(title)) this.clipsShown.push(title);
     this.addLog('room', `${member.name} played a clip for the board: ${title}`);
     this.listener?.matchChanged(match, frames[0]!);
     this.listener?.roomChanged();
@@ -504,6 +679,10 @@ export class Room {
     this.shared = [];
     this.prefs = {};
     this.phase = 'clubday';
+    this.seatEveryone();
+    // Sold the captain, signed nobody, and the club the board wanted would have sold: that deal can still be done before Saturday.
+    const c = this.club;
+    if (c.bid === 'accepted' && c.leadWillBeAvailable && c.lead !== 'signed' && !c.roster.includes(sc.firm.player.id)) c.lead = 'available';
     this.club.dayMs = 0;
     this.club.dayClosesAtMs = sc.fixtureTwo.daySec * 1000;
     this.lastMeetingMs = nowMs;
@@ -538,7 +717,9 @@ export class Room {
       incident: top ? { clipId: `incident:1:${r.incidents.indexOf(top)}`, clock: top.clock, text: top.text } : null,
       promiseTerms: promise ? `${promise.terms} ${promise.detail}` : null,
       captainAtClub: this.club.roster.includes(sc.captainId),
+      leadOpen: this.club.lead === 'available',
     });
+    this.clipsShown = [];
     this.addLog('room', `${member.name} moved the board on to Thursday. The team sheet for ${sc.fixtureTwo.opponent.name} is due in ${Math.round(sc.fixtureTwo.daySec / 60)} minutes.`);
     this.listener?.matchChanged(this.matchStatic(), this.frame());
     this.listener?.roomChanged();
@@ -571,6 +752,7 @@ export class Room {
     this.ballot = null;
     this.shared = [];
     this.phase = 'monday';
+    this.seatEveryone();
     this.club.loan = 'offered';
     this.mondayEvidence = buildMondayEvidence(sc, {
       promise: this.club.promise === 'kept' ? 'kept' : this.club.promise === 'broken' ? 'broken' : 'none',
@@ -580,13 +762,23 @@ export class Room {
       centreBacksLeft: sc.centreBacks.filter((id) => this.club.roster.includes(id) && id !== kid.id).length,
       cashK: this.club.cashK,
       incident: mine && r.engine === ENGINE_VERSION ? { clipId: `incident:2:${r.incidents.indexOf(mine)}`, clock: mine.clock, text: mine.text } : null,
+      loanFeeK: this.loanFeeK(),
+      notes: (r.marks ?? []).map((m) => m.clock),
     });
+    this.clipsShown = [];
     this.addLog('room', `${member.name} moved the board on to Monday. ${sc.loan.from} want ${kid.name} on loan.`);
     this.listener?.roomChanged();
     this.listener?.dirty();
   }
 
   /** The loan is settled either way; record how it left him and close the week. */
+  /** What the loan is worth: their scout came on Saturday, and pays less for a player he did not see. */
+  private loanFeeK(): number {
+    const sc = this.sc;
+    const saw = this.records[1]?.xi.includes(sc.promise.playerId) ?? false;
+    return saw ? sc.loan.feeK : (sc.loan.unseenFeeK ?? Math.round(sc.loan.feeK * 0.4));
+  }
+
   private finishWeek(loaned: boolean): void {
     const sc = this.sc;
     const kid = playerById(sc, sc.promise.playerId);
@@ -594,8 +786,8 @@ export class Room {
     c.loan = loaned ? 'accepted' : 'declined';
     if (loaned) {
       c.roster = c.roster.filter((id) => id !== kid.id);
-      c.cashK += sc.loan.feeK;
-      c.ledger.push({ label: `${kid.name} loaned to ${sc.loan.from}`, amountK: sc.loan.feeK });
+      c.cashK += this.loanFeeK();
+      c.ledger.push({ label: `${kid.name} loaned to ${sc.loan.from}`, amountK: this.loanFeeK() });
     }
     const from = sc.loan.from;
     if (c.promise === 'broken') {
@@ -684,7 +876,7 @@ export class Room {
         const kid = playerById(sc, sc.promise.playerId);
         return {
           label: `Loan ${kid.name} to ${sc.loan.from}`,
-          terms: `${kid.name} joins ${sc.loan.from} until ${sc.loan.until}. They pay ${money(sc.loan.feeK)} and all of his wages. Funds become ${money(this.club.cashK + sc.loan.feeK)}. This ends the week.`,
+          terms: `${kid.name} joins ${sc.loan.from} until ${sc.loan.until}. They pay ${money(this.loanFeeK())} and all of his wages. Funds become ${money(this.club.cashK + this.loanFeeK())}. This ends the week.`,
         };
       }
       case 'week.close':
@@ -761,7 +953,8 @@ export class Room {
     if (this.phase === 'clubday') {
       const starters = this.sc.centreBacks.filter((id) => this.xi.includes(id));
       const swaps = this.benchIds().flatMap((inId) => starters.map((outId): ActionId => `select:${inId}:${outId}`));
-      return [...swaps, 'train:recovery', 'train:restDefence', 'train:buildup', 'day.close'];
+      const business: ActionId[] = this.club.lead === 'available' ? ['lead.sign'] : [];
+      return [...business, ...swaps, 'train:recovery', 'train:restDefence', 'train:buildup', 'day.close'];
     }
     if (this.phase === 'monday') return ['loan.accept', 'week.close'];
     return [];
@@ -793,6 +986,9 @@ export class Room {
     if (!wording) throw new RoomError('bad_request', 'Unknown proposal.');
     const why = this.whyNot(actionId);
     if (why) throw new RoomError('not_allowed', why);
+    if (WALKABLE.includes(this.phase) && member.at !== 'table' && member.at !== 'tv') {
+      throw new RoomError('not_allowed', 'Proposals are made at the meeting table or in front of the TV. Walk over, and ring the bell if the others are elsewhere.');
+    }
     if (this.ballot) throw new RoomError('not_allowed', 'Another vote is already open.');
     const eligible = this.members.filter((m) => m.connected).map((m) => m.id);
     if (!eligible.includes(member.id)) eligible.push(member.id);
@@ -897,6 +1093,17 @@ export class Room {
         this.addLog('vote', `Approved ${yes}–${no}, but it could not be done: ${b.label}. ${result.reason}`);
       }
     }
+    if (stage === 'day' && decision.passed && (b.actionId.startsWith('select:') || b.actionId.startsWith('train:') || b.actionId === 'day.close')) {
+      // Keep what was in front of the board, so the review can say what informed the vote without guessing what caused it.
+      const all = [...this.dayEvidence, ...this.world.evidence];
+      decision.seen = {
+        table: this.shared.flatMap((s) => {
+          const card = all.find((c) => c.id === s.evidenceId);
+          return card ? [`${card.title} (${ROLES[card.role].title.toLowerCase()}, from ${nameOf(s.byId)})`] : [];
+        }),
+        clips: [...this.clipsShown],
+      };
+    }
     if (decision.passed || !Object.hasOwn(ACTIONS, b.actionId)) this.decisions.push(decision);
     this.listener?.dirty();
   }
@@ -967,6 +1174,7 @@ export class Room {
     this.fixture = 2;
     this.tv = null;
     this.shared = [];
+    if (this.club.lead === 'available') this.club.lead = 'expired'; // the team sheet is in: that deal is gone
     this.startPassage();
     const t = this.club.training;
     this.addLog('match', `The team sheet is in. ${t ? `Training focus: ${TRAINING[t].label.toLowerCase()}.` : 'No training focus was chosen.'}`);
@@ -997,6 +1205,7 @@ export class Room {
       distances: [],
       finished: false,
       engine: ENGINE_VERSION,
+      seed: this.def.seed,
     };
     this.run++;
     this.ballot = null;
@@ -1005,6 +1214,14 @@ export class Room {
     this.carryMs = 0;
     this.phase = 'matchday';
     this.listener?.matchChanged(this.matchStatic(), this.frame());
+  }
+
+  /** During a match: whose notebook it is and what is in it. */
+  private notebook(me: Member | undefined): RoomView['notebook'] {
+    if (this.phase !== 'matchday' || !this.record) return null;
+    const keeper = this.members.find((m) => m.roles.includes('recruitment'));
+    const marks = this.record.marks ?? [];
+    return { yours: !!me && me === keeper, keeper: keeper?.name ?? '', left: Room.NOTES - marks.length, notes: marks.map((m) => m.clock) };
   }
 
   /** What the physio says about one player, in football terms. */
@@ -1028,7 +1245,8 @@ export class Room {
       .filter(([id, f]) => !cbs.includes(id) && f <= 0.97)
       .map(([id]) => id);
     const general = `Everyone who played on Tuesday has it in their legs: about ${Math.round(LEGS.base * 100)}% off their pace, more for the older players below. A recovery week gives back about three-quarters of it; any other week gives back none.`;
-    return [general, ...[...cbs, ...others].map((id) => this.physioLine(id))];
+    const where = 'Where it shows: pushed up, a centre-back has to turn and chase the ball played behind him; in a block he mostly has to head it away.';
+    return [general, ...[...cbs, ...others].map((id) => this.physioLine(id)), where];
   }
 
   private promiseView(): { terms: string; status: 'due' | 'kept' | 'broken'; detail: string } | null {
@@ -1060,8 +1278,24 @@ export class Room {
       this.listener?.roomChanged();
     }
     this.advanceMeeting(nowMs);
+    this.advanceWalking(nowMs);
+    this.advanceUsage(nowMs);
     this.advanceClip(nowMs);
     this.advanceMatch(nowMs);
+  }
+
+  /** Count the time each member spends with nothing to do but wait for someone else. */
+  private advanceUsage(nowMs: number): void {
+    const dt = Math.min(1000, Math.max(0, nowMs - (this.lastUsageMs ?? nowMs)));
+    this.lastUsageMs = nowMs;
+    if (!dt || !WALKABLE.includes(this.phase)) return;
+    const pending = this.prefsPending();
+    for (const m of this.members) {
+      if (!m.connected) continue;
+      const votedAndWaiting = !!this.ballot && this.ballot.status === 'open' && m.id in this.ballot.votes;
+      const lodgedAndWaiting = pending.length > 0 && !pending.includes(m);
+      if (votedAndWaiting || lodgedAndWaiting) (this.usage[m.id] ??= { waitMs: 0, looks: [] }).waitMs += dt;
+    }
   }
 
   private advanceMeeting(nowMs: number): void {
@@ -1313,6 +1547,24 @@ export class Room {
     return [...lines, `The board played ${names(played)} with ${trained}.`];
   }
 
+  /**
+   * What was in front of the board when it picked Saturday's team. A record of
+   * sources: Tuesday's match is one of them, not the cause of the selection.
+   */
+  private informed(): string[] {
+    const votes = this.decisions.filter((d) => d.stage === 'day' && d.passed && d.seen);
+    const last = votes.at(-1);
+    if (!last?.seen) return [];
+    const r = this.records[0];
+    const lines: string[] = [];
+    if (r?.finished) lines.push(`Tuesday's match: ${this.sc.club.shortName} ${r.score.home}–${r.score.away} ${this.sc.opponent.shortName}, and whatever each of you saw in it.`);
+    lines.push(last.seen.table.length ? `On the table: ${last.seen.table.join('; ')}.` : 'Nothing had been put on the table.');
+    lines.push(last.seen.clips.length ? `Shown on the TV that day: ${last.seen.clips.join('; ')}.` : 'Nothing was shown on the TV that day.');
+    if (Object.keys(this.freshness).length) lines.push('The physio\'s assessment of who was tired, which everyone could read.');
+    lines.push('Which of these moved anyone is for you to say: the game does not know.');
+    return lines;
+  }
+
   private meta(): RoomView['meta'] {
     const sc = this.sc;
     return {
@@ -1324,6 +1576,15 @@ export class Room {
       spellSec: sc.passage.durationSec,
       deadlineSec: sc.bid.deadlineSec,
       daySec: sc.fixtureTwo.daySec,
+      usage: this.members.map((m) => {
+        const u = this.usage[m.id] ?? { waitMs: 0, looks: [] };
+        const all = [...this.mondayEvidence, ...this.dayEvidence, ...this.world.evidence];
+        const others = u.looks.filter((id) => {
+          const card = all.find((c) => c.id === id);
+          return card && !m.roles.includes(card.role);
+        }).length;
+        return { name: m.name, waitedSec: Math.round(u.waitMs / 1000), lookedOwn: u.looks.length - others, lookedOthers: others };
+      }),
       results: this.records.filter((r) => r?.finished).map((r) => `${r.fixture === 1 ? 'Tuesday' : 'Saturday'} ${sc.club.shortName} ${r.score.home}–${r.score.away} ${(r.fixture === 1 ? sc.opponent : sc.fixtureTwo.opponent).shortName}`),
     };
   }
@@ -1513,6 +1774,7 @@ export class Room {
       decided,
       happened,
       before: rec.fixture === 2 ? this.beforeAndAfter() : [],
+      informed: rec.fixture === 2 ? this.informed() : [],
       incidents: this.topIncidents(rec).map((inc) => ({ clipId: `incident:${rec.fixture}:${rec.incidents.indexOf(inc)}`, clock: inc.clock, text: inc.text })),
       numbers: [
         { label: 'What the chances were worth (goals)', ours: st.home.xg.toFixed(2), theirs: st.away.xg.toFixed(2) },
@@ -1529,7 +1791,8 @@ export class Room {
     const sc = this.sc;
     const c = this.club;
     const me = this.members.find((m) => m.id === memberId);
-    const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, seat: m.seat, roles: m.roles }));
+    const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, seat: m.seat, roles: m.roles, pos: [Math.round(m.pos[0]), Math.round(m.pos[1])], at: m.at, mic: m.mic }));
+    const last = [...this.records].reverse().find((r) => r?.finished && r.engine === ENGINE_VERSION);
     const cap = playerById(sc, sc.captainId);
     const meeting = this.phase === 'meeting' || this.phase === 'aftermath';
     const day = this.phase === 'clubday';
@@ -1566,6 +1829,16 @@ export class Room {
         const card = cardById(s.evidenceId);
         return card ? [{ card, sharedById: s.byId }] : [];
       }),
+      visiting: me ? this.visiting(me) : [],
+      voice: this.voice(nowMs),
+      replays:
+        last && (day || monday)
+          ? [
+              ...this.topIncidents(last).map((inc) => ({ clipId: `incident:${last.fixture}:${last.incidents.indexOf(inc)}`, clock: inc.clock, text: inc.text })),
+              ...(last.marks ?? []).map((m, i) => ({ clipId: `mark:${last.fixture}:${i}`, clock: m.clock, text: `Noted by ${m.by} (recruitment).` })),
+            ]
+          : [],
+      notebook: this.notebook(me),
       lineup: this.lineupView(),
       bench: this.benchView(),
       fixture: this.fixture,
@@ -1632,6 +1905,8 @@ export class Room {
       dayEvidence: this.dayEvidence,
       mondayEvidence: this.mondayEvidence,
       prefs: this.prefs,
+      usage: this.usage,
+      clipsShown: this.clipsShown,
       match: this.match,
       run: this.run,
       instruction: this.instruction,
@@ -1645,6 +1920,21 @@ export class Room {
     } satisfies RoomSave);
   }
 
+  /**
+   * A new room that starts from somebody else's week: the club, the matches and the minutes of a
+   * saved room, with empty chairs. Whoever joins is given departments and carries on from there.
+   */
+  static fromTemplate(raw: unknown, code: string, world: RoomWorld, nowMs: number): Room {
+    const room = Room.fromSave({ ...structuredClone(raw as object), code }, world, nowMs);
+    room.members = [];
+    room.evenShares = true;
+    room.usage = {};
+    room.prefs = {};
+    room.lastBallot = null;
+    room.addLog('room', 'A new board takes the chairs. The minutes above are the last board\'s.');
+    return room;
+  }
+
   /** Bring a room back from a save of any supported version. Throws IncompatibleSave with a readable reason. */
   static fromSave(raw: unknown, world: RoomWorld, nowMs: number): Room {
     const save = migrateSave(raw);
@@ -1653,7 +1943,9 @@ export class Room {
     }
     const room = new Room(save.code, world, nowMs, 0);
     room.phase = save.phase;
-    room.members = save.members.map((m) => ({ ...m, connected: false, lastPingMs: 0 }));
+    room.members = save.members.map((m) => ({ ...m, connected: false, lastPingMs: 0, ...seated(m) }));
+    room.usage = save.usage ?? {};
+    room.clipsShown = save.clipsShown ?? [];
     room.club = save.club;
     room.xi = save.xi;
     room.captainId = save.captainId;

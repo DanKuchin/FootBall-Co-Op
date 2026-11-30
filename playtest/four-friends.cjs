@@ -49,7 +49,19 @@ const check = (name, ok, detail = '') => {
   const shot = (p, file, fullPage = false) => p.page.screenshot({ path: path.join(OUT, file), fullPage });
   const room = (p) => p.page.evaluate(() => window.__fc.getState().room);
   const frame = (p) => p.page.evaluate(() => window.__fc.lastFrame);
-  const propose = (p, label) => p.page.getByRole('button', { name: label }).click();
+  /** Walk to a station in the boardroom and wait to arrive. */
+  const go = async (p, station) => {
+    if ((await p.page.getByTestId(`station-${station}`).count()) > 0) return;
+    await p.page.getByTestId(`go-${station}`).click();
+    await p.page.getByTestId(`station-${station}`).waitFor({ timeout: 10000 });
+  };
+  /** The station a report is read at: its department's. */
+  const deskOf = (id) => ({ rec: 'recruitment', tac: 'tactics', dev: 'development', ana: 'analysis' })[/(rec|tac|dev|ana)/.exec(id)[1]];
+  /** Proposals are made at the meeting table (during a match there is no room to walk in). */
+  const propose = async (p, label) => {
+    if ((await p.page.getByTestId('boardroom').count()) > 0) await go(p, 'table');
+    await p.page.getByRole('button', { name: label, exact: false }).click();
+  };
   const vote = async (p, choice) => {
     await p.page.getByTestId('ballot').waitFor();
     await p.page.getByRole('button', { name: `Vote ${choice}` }).click();
@@ -94,13 +106,26 @@ const check = (name, ok, detail = '') => {
   await shot(cy, '03-cy-desk-small-laptop.png');
 
   // --- Sharing evidence ----------------------------------------------------------
-  await cy.page.getByRole('button', { name: 'Play the clip for everyone' }).first().click();
-  say('Cy plays a December clip on the boardroom TV');
+  check('everyone starts at the meeting table', (await room(ana)).members.every((m) => m.at === 'table'));
+  await go(cy, 'tv');
+  check('walking to the TV takes seconds, and everyone sees you there', (await room(ana)).members.find((m) => m.name === 'Cy').at === 'tv');
+  await cy.page.locator('.clip-btn').first().click();
+  say('Cy walks to the TV and plays a December clip');
+  await sleep(500);
+  check('someone still at the table is told a clip is on and offered the walk', /Cy has a clip on the TV/.test(await ana.page.getByTestId('where').innerText()));
+  await ana.page.getByRole('button', { name: 'Walk to the TV' }).click();
+  await go(ben, 'tv');
   await ana.page.locator('.tv.small canvas').waitFor();
   await sleep(4500);
   await shot(ana, '04-ana-watches-cys-clip.png');
   check('the clip is on everyone\'s TV', (await ben.page.locator('.tv.small canvas').count()) === 1 && (await frame(ben)).tick > 0);
+  await go(ana, 'recruitment');
+  await go(ben, 'recruitment');
+  check('a visitor at the desk is shown its reports while the holder is there', (await ben.page.getByTestId('being-shown').count()) === 1 && (await ben.page.getByTestId('report-rec-lead').count()) === 1);
   await ana.page.getByTestId('report-rec-lead').getByRole('button', { name: 'Put on the table' }).click();
+  await go(ana, 'table');
+  check('and not once the holder has walked away', (await ben.page.getByTestId('not-yours').count()) === 1);
+  await go(ben, 'table');
   await ben.page.getByTestId('report-rec-lead').waitFor();
   say('Ana puts the report on the uncertain target on the table');
   check('a shared report reaches the others, with who shared it', await ben.page.getByText('shared by Ana').isVisible());

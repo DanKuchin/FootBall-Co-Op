@@ -6,6 +6,12 @@ friend runs a department with its own evidence, the board votes, the back line
 it chose plays Tuesday's match, and then the board picks the team and the
 training for a very different opponent on Saturday.
 
+Between matches the board is on its feet in one small boardroom. Each
+department's reports are at its own station; clips play on the TV; decisions
+are proposed at the meeting table. With voice on, you hear whoever is standing
+at the same station as you, and everyone when a vote is called, the bell is
+rung, or a match kicks off.
+
 ## Run it
 
 Requires Node 22.13 or newer (it uses Node's built-in SQLite).
@@ -38,6 +44,24 @@ back from its save when a member returns after a server restart.
 ("week-one": meeting, Tuesday, Thursday, Saturday). Two of its saves are kept
 in `server/test/fixtures/` and every later version must keep opening them.
 
+**The Thursday demo.** "Or start on Thursday" on the first screen opens a room
+from a week saved straight after Tuesday's match (`scenario/demos/`): a 1–1
+draw in which the captain won every header and a ball went in behind on his
+partner's side. A new board takes the chairs, is dealt the departments, and
+has about ten minutes: look at the clip, read the physio, remember the promise,
+pick Saturday's centre-backs and training, and watch the start of the match.
+`npm run demo:make` regenerates the save (needed whenever the match engine's
+version changes; a test says so).
+
+**Voice.** Sound goes browser to browser (WebRTC); the game server only passes
+the set-up messages and never carries audio. Browsers only allow a microphone
+on `https://` pages or on `localhost`, so friends on other machines need the
+HTTPS deployment below. By default the server hands browsers one public STUN
+server (`stun:stun.l.google.com:19302`) so two networks can find each other;
+it sees addresses, not audio. Set `FC_ICE_SERVERS` to a JSON list to replace
+it, for example with your own TURN server for networks that block direct
+connections, or to `[]` for a single machine or LAN.
+
 For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
 the meeting, the spells and the club day, for example
 `FC_PASSAGE_SEC=60 npm run dev`. `FC_SEED_TUESDAY` and `FC_SEED_SATURDAY` play
@@ -51,9 +75,27 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 1. **Before the meeting.** The secretary's handover, then each friend takes a
    department: recruitment, tactics, development or analysis. Spare departments
    are shared out, and a latecomer is given one.
-2. **The meeting.** A five-minute clock runs on the offer. Each department sees
-   only its own reports; a report reaches the others when its holder puts it on
-   the table (or says it out loud). The analyst can play real clips on the TV.
+2. **The meeting.** A five-minute clock runs on the offer. Everyone starts in a
+   chair at the meeting table and can walk: click the floor or a name plate,
+   or use the arrow keys. Wall to wall takes about three seconds.
+   - *Your stations.* Each department has one (recruitment desk, tactics
+     board, academy board, analyst's desk). Your reports are read there.
+   - *Showing someone.* If you walk to another department's station while
+     whoever runs it is standing there, you can read its reports too. When
+     they walk away, you cannot. A report can also be put on the table, where
+     everyone sitting down sees it, or simply said out loud.
+   - *The TV.* Clips are put on by someone standing at the TV, and watched
+     there. Anyone elsewhere sees the screen come on and is offered the walk.
+   - *The table.* Proposals are made at the table (or in front of the TV).
+     A vote is announced to the whole room and can be cast from anywhere.
+   - *Voice.* "Join voice" asks for the microphone. You are heard by whoever
+     is at your station (the whole table counts as one), and by anyone within
+     a few steps as you pass. The panel always says who can hear you. M mutes.
+     The bell on the table opens the whole room for twenty seconds; so does
+     any vote; a match puts everyone in one channel. Each browser only sends
+     its microphone to the people who should hear it, so a conversation at a
+     desk is not transmitted to the other side of the room at all.
+
    Selling the captain, signing the firm replacement and promising the academy
    player a start are separate votes. The board can also call the deadline early.
 3. **After the deadline.** Unaccepted offers are gone. The club the board
@@ -70,7 +112,14 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    happened, as counts, with no claim about why. The match's key moments can be
    put back on the TV for everyone, so the board can argue about them.
 6. **Thursday.** The eleven, the money and any promise carry over. Each
-   department has one short item. The physio reports on tired legs. The board
+   department has one short item at its station, and Tuesday's moments can be
+   put back on the TV. Recruitment's item is business of its own: if the board
+   sold the captain and waited, the club it wanted will still sell until the
+   team sheet goes in (signing him and picking him are separate votes);
+   otherwise a club is sending a scout on Saturday to watch the academy
+   centre-back, and what they offer on Monday depends on whether Thursday's
+   team sheet lets them see him. The physio reports on tired legs, and says
+   where tiredness shows. The board
    can vote to change a centre-back, choose one training focus (recovery, rest
    defence or playing out), and hand in the team sheet. A promise coming due
    shows its exact terms in every vote that affects it, and keeping or breaking
@@ -88,6 +137,11 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    and press* (high line, full-backs forward, win it back early) or *drop into
    a block* (deep line, full-backs home, no high press). Each name says
    everything the plan changes.
+   On matchday recruitment keeps the notebook: up to five moments noted
+   during the match come back as clips at the next meeting. The final review
+   lists what was in front of the board when it picked the team (Tuesday's
+   match, the reports on the table, the clips shown, the physio) and says
+   plainly that it does not know which of them moved anyone.
 8. **Monday.** A loan offer arrives for the academy centre-back. The
    development lead has spoken to him, and what he says depends on the week:
    promised and played, promised and left out, or never promised. Either vote
@@ -102,6 +156,8 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 | `scenario/` | Versioned JSON content: the club, the squad, the bid and the deals |
 | `server/` | Rooms, the club's books, ballots, reports, saves and event order |
 | `client/` | React UI and the Phaser pixel-art pitch |
+| `client/src/room/` | The walkable boardroom: its pixel art, the canvas, the station panels |
+| `client/src/voice.ts` | Voice: one connection per other member, with a separate volume for each |
 | `playtest/` | Scripted sessions for checking a build, and a remote control for playing two seats by hand |
 | `docs/` | The balance report and kept playtest records |
 
@@ -137,7 +193,12 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
   plays. A team sheet handed in without the promised player breaks the promise.
 - Decisions, votes, promises, private views, money, both elevens, both matches
   and whatever stage is in progress are saved, and survive a server restart.
-- Saves carry a format version (currently 4) and are migrated one step at a
+- The server owns where everyone stands. What you can read, where you may
+  propose and who hears whom all follow from it; where people stand is not
+  saved, and everyone is back in a chair after a restart or a match.
+- Time spent waiting on someone else, and which reports each member opened
+  (their own and other departments'), are counted and shown at the end.
+- Saves carry a format version (currently 5) and are migrated one step at a
   time when loaded (`server/src/saves.ts`). A save that cannot be brought
   forward is refused with a message the player can read.
 - Each match records the engine version it was played under. Its numbers are
@@ -162,7 +223,7 @@ long balls and crosses with contested headers, shots, and simple restarts.
 A high line commits the full-backs forward and presses to win the ball back
 early: that is where its extra chances come from, and what a deep line or a
 week of rest-defence training gives up. `docs/balance-report.md` has the
-numbers. A centre-back's pace, heading and organisation each change something you can
+numbers. Tactical tuning is frozen at match engine 4 for the boardroom milestone. A centre-back's pace, heading and organisation each change something you can
 see and count, including how often a ball is played in behind on his side
 and how often the runner gets there first. A counter-attacking opponent keeps
 its forwards on halfway. A pressing opponent steps its whole block up while we
@@ -212,8 +273,23 @@ before each decision, and what the run found.
 BASE=http://localhost:8787 node playtest/live-seats.cjs
 ```
 
-Both need a running server and Playwright with Chromium available; Playwright
-is not installed by `npm install`.
+`playtest/thursday-demo.cjs` plays the Thursday demo as two people: they split
+up to read at different stations, regroup at the TV for the clip, show each
+other a report at a desk, decide at the table and watch the start of Saturday.
+It times every walk and prints how long each seat waited and whose reports it
+opened.
+
+`playtest/voice-check.cjs` gives four seats Chromium's fake (beeping)
+microphone and measures who actually receives sound: two pairs at two desks,
+a mute, the bell, a vote, and kick-off. It proves the connections and the
+routing. It cannot tell you what a conversation in the room is like, and it
+has not been run on real devices or across real networks.
+
+`playtest/after-restart.cjs` comes back to a finished room after the server
+has been stopped and started, and compares the week with what was left.
+
+All of them need a running server and Playwright with Chromium available;
+Playwright is not installed by `npm install`.
 
 ## Not built yet
 
@@ -221,7 +297,11 @@ is not installed by `npm install`.
   beyond this week.
 - Anything after Monday: the player's standing is saved for later decisions
   but nothing reads it yet.
-- The walkable boardroom and voice.
+- Voice on real devices: echo, headsets, phones, strict networks (TURN) and
+  what four people talking at once in one channel is like have not been tried.
+  There is no push-to-talk and no per-person volume.
+- Anything in the room beyond walking to a station: no sitting, no emotes, no
+  pointing at things in the room.
 - Private replay tools for the analyst beyond the two authored clip searches.
 - Any count or caption for a centre-back being run at and beaten with the ball
   (a recorded run conceded exactly that way and the review could not say so).

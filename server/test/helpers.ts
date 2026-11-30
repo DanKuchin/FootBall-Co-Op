@@ -1,4 +1,4 @@
-import type { ActionId } from '@fc/shared';
+import { BOARDROOM, type ActionId, type StationId } from '@fc/shared';
 import { Room, RoomError, type RoomWorld } from '../src/room';
 import { buildWorld } from '../src/world';
 
@@ -36,7 +36,13 @@ export function setup(names: string[], roll = 0) {
     }
     return ballotId!;
   };
-  return { room, members, clock, pass };
+  /** Walk a member to a station and wait for them to get there. */
+  const go = (member: { id: string }, station: StationId) => {
+    const spot = station === 'table' ? { x: BOARDROOM.chairs[0]![0], y: BOARDROOM.chairs[0]![1] } : BOARDROOM.stations[station];
+    room.handle(member.id, { type: 'walk', x: spot.x, y: spot.y }, clock.now);
+    clock.run(5000);
+  };
+  return { room, members, clock, pass, go };
 }
 
 export const code = (fn: () => void) => {

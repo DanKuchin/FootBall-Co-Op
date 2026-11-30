@@ -52,12 +52,16 @@ describe('seats and desks', () => {
   });
 
   it('lets the analyst put a real clip on the TV for everyone', () => {
-    const { room, members, clock } = setup(['Ana', 'Ben']);
+    const { room, members, clock, go } = setup(['Ana', 'Ben']);
     room.handle(members[1]!.id, { type: 'claim_role', role: 'analysis' }, clock.now);
     room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
     const frames: number[] = [];
     const statics: string[] = [];
     room.setListener({ roomChanged() {}, ping() {}, callout() {}, dirty() {}, frame: (f) => frames.push(f.tick), matchChanged: (m) => statics.push(m.home.players[slot]!.name) });
+    // Clips are played from the TV, by someone standing at it.
+    expect(code(() => room.handle(members[1]!.id, { type: 'play_clip', clipId: 'header' }, clock.now))).toBe('not_allowed');
+    go(members[0]!, 'tv');
+    go(members[1]!, 'tv');
     expect(code(() => room.handle(members[0]!.id, { type: 'play_clip', clipId: 'header' }, clock.now))).toBe('not_allowed');
     room.handle(members[1]!.id, { type: 'play_clip', clipId: 'header' }, clock.now);
     expect(room.view(clock.now, members[0]!.id).tv).toMatchObject({ byId: members[1]!.id });
@@ -563,6 +567,133 @@ describe('private views before Thursday\'s discussion', () => {
       'Ben came in wanting Hallam + Brennan, playing out. The board did something else, and they voted for it: the discussion moved them.',
       'The board played Hallam + Reyes with rest defence.',
     ]);
+  });
+});
+
+describe('recruitment owns something after the meeting', () => {
+  const kid = sc.promise.playerId;
+
+  it('can still finish the signing the board waited for, until the team sheet goes in', () => {
+    // Sold the captain, the club they wanted would sell, and the board let the meeting end without signing.
+    const s = setup(['Ana', 'Ben'], 0);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'claim_role', role: 'recruitment' }, clock.now);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    pass('bid.accept');
+    pass('meeting.close');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    expect(room.club.lead).toBe('available');
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.passage.durationSec * 1000 + 200);
+    expect(room.club.lead).toBe('expired');
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
+
+    let view = room.view(clock.now, members[0]!.id);
+    const item = view.desk.find((c) => c.id === 'day-rec')!;
+    expect(item.headline).toMatch(/Sankt Aurel will still sell Varga for £4.6m, until the team sheet goes in/);
+    expect(view.proposals.map((p) => p.actionId)).toContain('lead.sign');
+    const cash = room.club.cashK;
+    pass('lead.sign');
+    expect(room.club.cashK).toBe(cash - sc.lead.feeK);
+    // Signing him does not pick him: he is on the bench until the board votes him in.
+    view = room.view(clock.now, members[0]!.id);
+    expect(view.bench.map((b) => b.name)).toContain('Varga');
+    expect(view.lineup.map((x) => x.name)).not.toContain('Varga');
+    pass(`select:${sc.lead.player.id}:${sc.partnerId}`);
+    expect(room.view(clock.now, members[0]!.id).lineup.map((x) => x.name)).toContain('Varga');
+  });
+
+  it('loses that deal when the team sheet goes in without it', () => {
+    const s = setup(['Ana', 'Ben'], 0);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    pass('bid.accept');
+    pass('meeting.close');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.passage.durationSec * 1000 + 200);
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
+    pass('day.close');
+    clock.run(200);
+    expect(room.club.lead).toBe('expired');
+    expect(room.club.roster).not.toContain(sc.lead.player.id);
+  });
+
+  function saturday(play: boolean) {
+    const s = setup(['Ana', 'Ben'], 0);
+    const { room, members, clock, pass } = s;
+    room.handle(members[0]!.id, { type: 'claim_role', role: 'recruitment' }, clock.now);
+    room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
+    pass('meeting.close');
+    clock.run(sc.lead.newsDelaySec * 1000 + 200);
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    clock.run(sc.passage.durationSec * 1000 + 200);
+    room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
+    lodge(room, members, clock.now);
+    return s;
+  }
+
+  it('with no deal to do, has a scout coming whose offer depends on Thursday\'s team sheet', () => {
+    for (const play of [true, false]) {
+      const s = saturday(play);
+      const { room, members, clock, pass, go } = s;
+      const [ana, ben] = members as [typeof members[0], typeof members[0]];
+      const item = room.view(clock.now, ana!.id).desk.find((c) => c.id === 'day-rec')!;
+      expect(item.headline).toMatch(/Fenwick Town's scout will be at Saturday's match to watch Reyes. If he plays, expect a loan offer of about £150k on Monday; if he does not, about £60k/);
+      // Ben is shown it at the recruitment desk, opens it, and it is on the table when the board votes.
+      go(ana!, 'recruitment');
+      go(ben!, 'recruitment');
+      room.handle(ben!.id, { type: 'look', evidenceId: 'day-rec' }, clock.now);
+      room.handle(ana!.id, { type: 'share', evidenceId: 'day-rec' }, clock.now);
+      go(ana!, 'table');
+      if (play) pass(`select:${kid}:${sc.partnerId}`);
+      pass('day.close');
+      clock.run(200);
+      room.handle(ana!.id, { type: 'kick_off' }, clock.now);
+
+      // Matchday: the notebook is recruitment's, and nobody else's.
+      clock.run(5000);
+      expect(room.view(clock.now, ana!.id).notebook).toMatchObject({ yours: true, keeper: 'Ana', left: 5, notes: [] });
+      expect(code(() => room.handle(ben!.id, { type: 'mark' }, clock.now))).toBe('not_allowed');
+      room.handle(ana!.id, { type: 'mark' }, clock.now);
+      room.handle(ana!.id, { type: 'mark' }, clock.now); // a double click is one note
+      clock.run(20_000);
+      room.handle(ana!.id, { type: 'mark' }, clock.now);
+      const book = room.view(clock.now, ben!.id).notebook!;
+      expect(book).toMatchObject({ yours: false, left: 3 });
+      expect(book.notes).toHaveLength(2);
+      clock.run(sc.fixtureTwo.passage.durationSec * 1000);
+
+      // The review says what was in front of the board, and claims nothing about what moved it.
+      const review = room.view(clock.now, ben!.id).review!;
+      expect(review.informed[0]).toMatch(/^Tuesday's match: MIL \d–\d CAS, and whatever each of you saw in it\.$/);
+      expect(review.informed[1]).toBe("On the table: Fenwick Town are sending a scout (recruitment and contracts, from Ana).");
+      expect(review.informed[2]).toBe('Nothing was shown on the TV that day.');
+      expect(review.informed.at(-1)).toMatch(/the game does not know/);
+      expect(review.informed.join(' ')).not.toMatch(/because|led to|caused/i);
+      expect(room.view(clock.now, ben!.id).meta.usage[1]).toMatchObject({ name: 'Ben', lookedOthers: 1 });
+
+      // Monday: the offer is for a player they saw, or did not; and the notes are at the TV.
+      room.handle(ana!.id, { type: 'next_day' }, clock.now);
+      const monday = room.view(clock.now, ana!.id);
+      const offer = monday.desk.find((c) => c.id === 'mon-rec')!;
+      expect(offer.headline).toContain(play ? 'pay £150k' : 'pay £60k');
+      expect(offer.lines.join(' ')).toMatch(play ? /Their scout watched him on Saturday/ : /he did not play. £60k is what they will pay for a player they have not seen; it would have been £150k/);
+      expect(monday.replays.filter((r) => r.clipId.startsWith('mark:2:')).map((r) => r.text)).toEqual(['Noted by Ana (recruitment).', 'Noted by Ana (recruitment).']);
+      go(ana!, 'tv');
+      room.handle(ana!.id, { type: 'play_clip', clipId: 'mark:2:1' }, clock.now);
+      expect(room.view(clock.now, ben!.id).tv!.title).toMatch(/noted by Ana$/);
+      clock.run(15_000);
+      go(ana!, 'table');
+      const before = room.club.cashK;
+      pass('loan.accept');
+      expect(room.club.cashK).toBe(before + (play ? 150 : 60));
+    }
   });
 });
 

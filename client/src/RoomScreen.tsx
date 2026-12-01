@@ -2,7 +2,9 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { formatClock } from '@fc/shared';
 import { connection, type ConnState } from './connection';
 import { LobbyView } from './MeetingView';
-import { BoardroomView, VoiceBar } from './room/BoardroomView';
+import { BoardroomView } from './room/BoardroomView';
+import { VoiceBar } from './room/VoiceBar';
+import { sessionReport } from './report';
 import { voice } from './voice';
 import { LineDiagram } from './PixelAvatar';
 import { BallotPaper, Eleven, Minutes, Seats, VoteBar, castVote } from './parts';
@@ -37,6 +39,8 @@ export function RoomScreen({ state }: { state: ConnState }) {
   const online = state.status === 'online';
   const ballot = room.ballot;
   const [copied, setCopied] = useState(false);
+  /** null, 'copied', or the report's text when the clipboard would not take it. */
+  const [report, setReport] = useState<string | null>(null);
   const now = useNow(!!ballot);
 
   useEffect(() => {
@@ -77,6 +81,18 @@ export function RoomScreen({ state }: { state: ConnState }) {
     }
   };
 
+  const copyReport = async () => {
+    const text = sessionReport(connection.getState());
+    try {
+      await navigator.clipboard.writeText(text);
+      setReport('copied');
+      setTimeout(() => setReport(null), 1800);
+    } catch {
+      // No clipboard here: show it, to be selected and copied by hand.
+      setReport(text);
+    }
+  };
+
   const meeting = room.phase === 'meeting' || room.phase === 'aftermath' || room.phase === 'clubday' || room.phase === 'monday';
   const voteBar = ballot ? (
     <VoteBar
@@ -103,6 +119,9 @@ export function RoomScreen({ state }: { state: ConnState }) {
         <button className="btn small" onClick={copyInvite}>
           {copied ? 'Link copied' : 'Copy invite link'}
         </button>
+        <button className="btn small" data-testid="copy-report" title="What was played, whether voice connected, who waited and who read what: as text, to send to whoever is fixing the game" onClick={copyReport}>
+          {report === 'copied' ? 'Report copied' : 'Copy test report'}
+        </button>
         <div className="phase" data-testid="phase">
           {room.phase === 'matchday' ? (room.fixture === 1 ? 'Tuesday: matchday' : 'Saturday: matchday') : PHASE_TITLE[room.phase]}
         </div>
@@ -115,6 +134,15 @@ export function RoomScreen({ state }: { state: ConnState }) {
         </button>
       </header>
 
+      {report && report !== 'copied' && (
+        <div className="report-box" data-testid="report-box">
+          <p>Select all of this and copy it:</p>
+          <textarea readOnly value={report} rows={12} onFocus={(e) => e.currentTarget.select()} />
+          <button className="btn small" onClick={() => setReport(null)}>
+            Close
+          </button>
+        </div>
+      )}
       {meeting && voteBar}
       {room.phase === 'lobby' && <LobbyView state={state} />}
       {meeting && <BoardroomView state={state} />}

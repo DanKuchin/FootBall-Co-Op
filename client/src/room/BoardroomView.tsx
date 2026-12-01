@@ -1,87 +1,14 @@
-import { Suspense, lazy, useEffect, useReducer, useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { BOARDROOM, money, type EvidenceCard, type RoleId, type RoomView, type StationId } from '@fc/shared';
 import { connection, type ConnState } from '../connection';
 import { Deal, OwnView, hasSeenHandover } from '../MeetingView';
 import { BallotPaper, Eleven, Minutes, ROLE_SHORT, Report, Seats, mmss } from '../parts';
-import { voice } from '../voice';
 import { BoardroomCanvas, walkTo } from './BoardroomCanvas';
+import { VoiceBar, useVoice } from './VoiceBar';
 
 const PitchView = lazy(() => import('../pitch/PitchView'));
 const ROLES: RoleId[] = ['recruitment', 'tactics', 'development', 'analysis'];
 const isRole = (s: StationId | null): s is RoleId => !!s && (ROLES as string[]).includes(s);
-
-/** Re-render when the voice module changes (status, who is speaking). */
-export function useVoice() {
-  const [, bump] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => voice.subscribe(bump), []);
-  return voice;
-}
-
-/** Microphone, who can hear you, and the bell. */
-export function VoiceBar({ room, youId, bell = true }: { room: RoomView; youId: string; bell?: boolean }) {
-  const v = useVoice();
-  const joined = v.status === 'on' || v.status === 'muted';
-  const heard = v.heardBy();
-  const others = room.members.filter((m) => m.id !== youId && m.connected && m.mic !== 'off').length;
-  // M mutes and unmutes, wherever you are looking.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (e.key.toLowerCase() !== 'm' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
-      voice.toggleMute();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  return (
-    <section className={`panel voicebar ${v.status}`} data-testid="voice">
-      <h3 className="plate">Voice</h3>
-      {!joined ? (
-        <>
-          <button className="btn wide primary" data-testid="voice-join" disabled={v.status === 'asking'} onClick={() => void voice.join()}>
-            {v.status === 'asking' ? 'Waiting for your microphone…' : 'Join voice'}
-          </button>
-          <p className="muted small">
-            {v.status === 'denied'
-              ? 'The browser refused the microphone. Allow it for this site and try again.'
-              : v.status === 'unavailable'
-                ? 'This browser cannot do voice here (it needs a secure page and a microphone).'
-                : 'Your browser will ask for the microphone. Sound goes straight between your browsers, not through the game server.'}
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="voice-row">
-            <button className={`btn mic-btn ${v.status}`} data-testid="voice-mute" aria-pressed={v.status === 'muted'} onClick={() => voice.toggleMute()}>
-              <i className={`mic ${v.status === 'on' ? 'on' : 'muted'}`} />
-              {v.status === 'on' ? 'Mic on' : 'Muted'}
-            </button>
-            <span className={`meter${v.speaking.has(youId) ? ' live' : ''}`} title="Lights up when your microphone picks you up" />
-            <button className="link" onClick={() => voice.leave()}>
-              Leave voice
-            </button>
-          </div>
-          <p className="voice-who" data-testid="voice-who">
-            {v.status === 'muted'
-              ? 'You are muted: nobody hears you. Press M to speak.'
-              : room.voice.mode === 'all'
-                ? room.voice.why
-                : !others
-                  ? 'Nobody else has joined voice yet.'
-                  : heard.length
-                    ? `Heard by ${heard.join(' and ')}. Anyone further away cannot hear you.`
-                    : 'Nobody is close enough to hear you. Walk over, or ring the bell.'}
-          </p>
-        </>
-      )}
-      {bell && (
-        <button className="btn wide bell-btn" data-testid="bell" disabled={!!room.voice.bell} onClick={() => connection.send({ type: 'bell' })}>
-          {room.voice.bell ? `The bell is ringing · ${room.voice.bell.secondsLeft}s` : 'Ring the bell: everyone hears everyone'}
-        </button>
-      )}
-    </section>
-  );
-}
 
 const WHERE: Record<StationId, string> = { table: 'at the table', tv: 'at the TV', recruitment: 'at the recruitment desk', tactics: 'at the tactics board', development: 'at the academy board', analysis: "at the analyst's desk" };
 

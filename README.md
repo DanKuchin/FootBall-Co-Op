@@ -34,7 +34,7 @@ reports.
 |---|---|
 | `npm test` | Simulation, club, voting, room, restart and WebSocket tests |
 | `npm run typecheck` | Type-check every package |
-| `npm run build` then `npm start` | Build the client and serve everything from one port (`PORT`, default 8787) |
+| `npm run host` | Build the client and serve everything from one port (`PORT`, default 8787) |
 | `npm run sim:balance` | Developer tool: play both fixtures with every back pair, plan and training focus on paired seeds, and write `docs/balance-report.md` (scoring and conceding apart, results from a given scoreline, paired intervals) |
 
 Saves are written to `data/saves.db` (set `DATA_DIR` to move it). A room comes
@@ -61,6 +61,14 @@ server (`stun:stun.l.google.com:19302`) so two networks can find each other;
 it sees addresses, not audio. Set `FC_ICE_SERVERS` to a JSON list to replace
 it, for example with your own TURN server for networks that block direct
 connections, or to `[]` for a single machine or LAN.
+
+Voice can be joined from the lobby, before any clock is running. The voice
+panel lists every other person as connecting, connected, connected through
+the relay, or unable to connect, as both browsers report it; a pair that
+cannot connect is also written into the minutes. "Copy test report" in the top
+bar puts the whole sitting on the clipboard as text. `docs/voice-test.md` is
+the run sheet for trying all of this with real people, which has not been
+done yet.
 
 For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
 the meeting, the spells and the club day, for example

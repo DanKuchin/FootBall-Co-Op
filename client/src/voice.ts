@@ -1,4 +1,4 @@
-import { hearing, stationAt, type MicState, type RoomView } from '@fc/shared';
+import { hearing, stationAt, type LinkState, type MicState, type RoomView } from '@fc/shared';
 import { connection } from './connection';
 
 // Voice between the board members. Audio goes browser to browser; the game
@@ -26,6 +26,8 @@ interface Peer {
   queue: Promise<void>;
   /** When this connection was started, to notice one that never completes. */
   since: number;
+  /** Once connected: straight to them, or through a relay. */
+  via?: LinkState;
 }
 
 type Signal = { sid: string; description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit; hello?: true };
@@ -46,6 +48,12 @@ class Voice {
   private me: string | null = null;
   private timer: number | null = null;
   private lastBell = 0;
+  /** How many times in a row each connection has failed to come up. */
+  private attempts = new Map<string, number>();
+  /** What we last told the room about each connection. */
+  private told = new Map<string, LinkState>();
+  /** The browser refused to play someone's voice until this page is clicked. */
+  blocked = false;
 
   constructor() {
     connection.onRtc((from, data) => void this.onSignal(from, data as Signal));
@@ -113,6 +121,9 @@ class Voice {
     this.mine = null;
     this.timer = null;
     this.speaking.clear();
+    this.attempts.clear();
+    this.told.clear();
+    this.blocked = false;
     this.setStatus('off');
   }
 
@@ -125,8 +136,15 @@ class Voice {
     }
     this.room = room;
     this.me = me;
-    if (!room && this.status !== 'off') this.leave();
-    else this.sync();
+    if (!room && this.status !== 'off') return this.leave();
+    // After a reconnect or a server restart the room may have forgotten our microphone: say it again.
+    const mine = room?.members.find((m) => m.id === me)?.mic;
+    const mic: MicState = this.status === 'on' ? 'on' : this.status === 'muted' ? 'muted' : 'off';
+    if (mine !== undefined && mine !== mic && this.status !== 'asking') {
+      this.told.clear();
+      connection.sendQuiet({ type: 'mic', state: mic });
+    }
+    this.sync();
   }
 
   private live(): boolean {
@@ -137,7 +155,12 @@ class Voice {
   private sync(): void {
     if (!this.live()) return;
     const wanted = new Set(this.room!.members.filter((m) => m.id !== this.me && m.connected && m.mic !== 'off').map((m) => m.id));
-    for (const id of [...this.peers.keys()]) if (!wanted.has(id)) this.drop(id);
+    for (const id of [...this.peers.keys()]) {
+      if (wanted.has(id)) continue;
+      this.drop(id);
+      this.attempts.delete(id);
+      this.told.delete(id);
+    }
     for (const id of wanted) if (!this.peers.has(id)) this.connect(id);
     this.applyVolumes();
   }
@@ -160,7 +183,11 @@ class Voice {
     pc.ontrack = (e) => {
       const stream = e.streams[0] ?? new MediaStream([e.track]);
       audio.srcObject = stream;
-      void audio.play().catch(() => {});
+      void audio.play().catch(() => {
+        // Some browsers will not start sound until the page has been clicked. Say so, with a button.
+        this.blocked = true;
+        this.emit();
+      });
       peer.analyser = ctx.createAnalyser();
       peer.analyser.fftSize = 512;
       ctx.createMediaStreamSource(stream).connect(peer.analyser);
@@ -169,12 +196,20 @@ class Voice {
       if (e.candidate) tell({ candidate: e.candidate.toJSON() });
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' && this.peers.get(id) === peer) {
-        this.drop(id);
-        window.setTimeout(() => this.sync(), 500);
+      if (this.peers.get(id) !== peer) return;
+      peer.since = Date.now(); // the watchdog measures how long it has been in this state
+      if (pc.connectionState === 'connected') {
+        this.attempts.delete(id);
+        void this.route(peer).then((via) => {
+          peer.via = via;
+          if (this.peers.get(id) === peer) this.tell(id, via);
+        });
+      } else if (pc.connectionState === 'failed') {
+        this.retry(id);
       }
       this.emit();
     };
+    this.tell(id, (this.attempts.get(id) ?? 0) >= 2 ? 'failed' : 'connecting');
     if (initiator) {
       peer.queue = peer.queue.then(async () => {
         try {
@@ -189,6 +224,49 @@ class Voice {
       tell({ hello: true });
     }
     return peer;
+  }
+
+  /** Tell the room how our connection to this member is doing, once per change. */
+  private tell(id: string, state: LinkState): void {
+    if (this.told.get(id) === state) return;
+    this.told.set(id, state);
+    connection.sendQuiet({ type: 'voice_link', to: id, state });
+  }
+
+  /** Whether the sound is going straight to them or through a relay server. */
+  private async route(peer: Peer): Promise<LinkState> {
+    try {
+      const stats = await peer.pc.getStats();
+      for (const s of stats.values()) {
+        if (s.type !== 'candidate-pair' || s.state !== 'succeeded' || !(s.nominated || s.selected)) continue;
+        if (stats.get(s.localCandidateId)?.candidateType === 'relay' || stats.get(s.remoteCandidateId)?.candidateType === 'relay') return 'relay';
+      }
+    } catch {
+      // Not knowing the route is not worth an error: it is connected.
+    }
+    return 'direct';
+  }
+
+  /** A connection that failed or never came up: start it again, and after two tries say plainly that it is not working. */
+  private retry(id: string): void {
+    const n = (this.attempts.get(id) ?? 0) + 1;
+    this.attempts.set(id, n);
+    this.drop(id);
+    if (n >= 2) this.tell(id, 'failed');
+    window.setTimeout(() => this.sync(), Math.min(15_000, 500 * n * n));
+  }
+
+  /** Whether this server gave us a relay to fall back on when two networks cannot connect directly. */
+  hasRelay(): boolean {
+    return connection.ice.some((s) => [s.urls].flat().some((u) => u.startsWith('turn')));
+  }
+
+  /** Called from a click: start any voice the browser was holding back. */
+  unblock(): void {
+    this.blocked = false;
+    void this.ctx?.resume();
+    for (const peer of this.peers.values()) void peer.audio.play().catch(() => (this.blocked = true));
+    this.emit();
   }
 
   private drop(id: string): void {
@@ -283,13 +361,16 @@ class Voice {
 
   private tick(): void {
     this.applyVolumes();
+    // Keep the room's picture of our connections true, including after it has forgotten them.
+    for (const [id, peer] of this.peers) {
+      if (peer.pc.connectionState === 'connected') {
+        if (peer.via) this.tell(id, peer.via);
+      } else this.tell(id, (this.attempts.get(id) ?? 0) >= 2 ? 'failed' : 'connecting');
+    }
     // A connection that has not come up in ten seconds is started again from scratch.
     for (const [id, peer] of this.peers) {
       const state = peer.pc.connectionState;
-      if (state !== 'connected' && Date.now() - peer.since > (state === 'disconnected' ? 6000 : 10_000) + (peer.initiator ? 0 : 1500)) {
-        this.drop(id);
-        this.sync();
-      }
+      if (state !== 'connected' && Date.now() - peer.since > (state === 'disconnected' ? 8000 : 10_000) + (peer.initiator ? 0 : 1500)) this.retry(id);
     }
     const now = new Set<string>();
     if (this.me && this.status === 'on' && Voice.level(this.mine, this.buf) > SPEAKING) now.add(this.me);

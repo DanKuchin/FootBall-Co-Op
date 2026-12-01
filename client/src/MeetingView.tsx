@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { MAX_MEMBERS, money, type DealView, type PreferencesView, type TrainingId } from '@fc/shared';
 import { connection, type ConnState } from './connection';
 import { PixelAvatar } from './PixelAvatar';
+import { VoiceBar } from './room/VoiceBar';
 import { Minutes, ROLE_SHORT, Seats, mmss, roleHolder } from './parts';
 
 
@@ -63,6 +64,8 @@ export function LobbyView({ state }: { state: ConnState }) {
 
       <aside className="side">
         <Seats members={room.members} youId={you.memberId} ballot={null} seats={MAX_MEMBERS} />
+        {/* Before the clock starts is the time to find out whether everyone can hear everyone. */}
+        <VoiceBar room={room} youId={you.memberId} bell={false} />
         <section className="panel">
           <h3 className="plate">Ready?</h3>
           <p>

@@ -59,12 +59,17 @@ const QUIET = 0.002;
   const show = (heard) => people.map((p) => `${p.name} hears ${Object.entries(heard[p.name]).map(([n, r]) => `${n} ${r.heard.toFixed(3)}`).join(', ')}`).join(' | ');
   const pairs = (heard, test) => people.every((l) => people.every((s) => l === s || test(l.name, s.name, heard[l.name][s.name])));
 
+  // Before the meeting: two of them sort their microphones out in the lobby, and stay connected when it opens.
+  for (const p of [ana, ben]) await p.page.getByTestId('voice-join').click();
+  await ana.page.waitForFunction(() => window.__fc.getState().room.voice.links.some((l) => l.state === 'direct'), null, { timeout: 20000 }).catch(() => {});
+  check('voice can be joined in the lobby, before any clock is running', (await room(cy)).voice.links.map((l) => l.state).join() === 'direct' && (await room(cy)).voice.mode === 'all');
+
   await ana.page.getByRole('button', { name: 'Open the meeting' }).click();
   await di.page.getByTestId('boardroom').waitFor();
   const m = (await room(ana)).meta;
   console.log(`RUN ${code}-${started} | ${m.scenario} v${m.scenarioVersion} | save ${m.saveVersion} | engine ${m.engine} | voice check, fake microphones`);
 
-  for (const p of people) await p.page.getByTestId('voice-join').click();
+  for (const p of [cy, di]) await p.page.getByTestId('voice-join').click();
   const connected = Date.now();
   await Promise.all(people.map((p) => p.page.waitForFunction(async () => Object.values(await window.__voice.report()).filter((r) => r.state === 'connected').length === 3, null, { timeout: 30000 }).catch(() => {})));
   console.log(`${at()}       voice connected for all four ${((Date.now() - connected) / 1000).toFixed(1)} s after the last of them joined`);
@@ -72,6 +77,14 @@ const QUIET = 0.002;
   let heard = await listen(1000);
   check('all four are connected to each other for voice', pairs(heard, (_l, _s, r) => r && r.state === 'connected'), people.map((p) => `${p.name}: ${Object.values(heard[p.name]).map((r) => r.state).join('/')}`).join(' '));
   check('every seat shows every microphone as on', (await room(di)).members.every((x) => x.mic === 'on'));
+  await sleep(600);
+  const links = (await room(cy)).voice.links;
+  check('the room shows all six pairs as connected, to everyone', links.length === 6 && links.every((l) => l.state === 'direct'), links.map((l) => l.state).join(' '));
+  check('each seat lists its three connections in the voice panel', (await ana.page.getByTestId('voice-links').locator('li.direct').count()) === 3);
+  await ana.page.context().grantPermissions(['microphone', 'clipboard-read', 'clipboard-write']);
+  await ana.page.getByTestId('copy-report').click();
+  const report = await ana.page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  check('the test report can be copied, and says how voice connected', /Ana and Ben: direct/.test(report) && /relay configured: no/.test(report) && /Room [A-Z]{4} \|/.test(report), report.split('\n')[1]);
 
   // --- Two pairs, two desks ---------------------------------------------------------
   await Promise.all([go(ana, 'recruitment'), go(ben, 'recruitment'), go(cy, 'analysis'), go(di, 'analysis')]);

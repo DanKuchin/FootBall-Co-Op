@@ -224,12 +224,20 @@ export function hearing(mode: VoiceMode, a: { pos: [number, number]; at: Station
   return d <= full ? 1 : d >= none ? 0 : (none - d) / (none - full);
 }
 
+/**
+ * How two members' browsers are connected for voice, as they report it.
+ * direct: straight to each other. relay: through a TURN server. failed: they could not reach each other.
+ */
+export type LinkState = 'connecting' | 'direct' | 'relay' | 'failed';
+
 export interface VoiceView {
   mode: VoiceMode;
   /** Why the whole room is open, when it is. */
   why: string;
   /** The bell, while it is still ringing. */
   bell: null | { byId: string; secondsLeft: number };
+  /** Every pair of members who have joined voice, and whether they can hear each other at all. */
+  links: Array<{ a: string; b: string; state: LinkState }>;
 }
 
 export interface RoleView {
@@ -549,6 +557,8 @@ export type ClientMessage =
   /** Ring the bell: the whole room hears everyone for a short while. */
   | { type: 'bell' }
   | { type: 'mic'; state: MicState }
+  /** "My voice connection to this member is in this state." Shown to everyone, so a broken one is obvious. */
+  | { type: 'voice_link'; to: string; state: LinkState }
   /** Voice set-up between two browsers, passed on untouched to `to`. */
   | { type: 'rtc'; to: string; data: unknown }
   /** "I opened this report": only counted, so a session can say whose evidence got used. */

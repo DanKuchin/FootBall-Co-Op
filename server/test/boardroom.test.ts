@@ -118,6 +118,29 @@ describe('what you can do depends on where you stand', () => {
     room.handle(ben!.id, { type: 'vote', ballotId: room.ballot!.id, choice: 'no' }, clock.now);
     expect(room.view(clock.now, ben!.id).voice.mode).toBe('near');
 
+    // Each browser says how its connection to the other is doing; the room shows the pair's state to everyone.
+    const links = () => room.view(clock.now, ana!.id).voice.links.map((l) => l.state);
+    expect(links()).toEqual([]); // nobody has joined voice
+    room.handle(ana!.id, { type: 'mic', state: 'on' }, clock.now);
+    room.handle(ben!.id, { type: 'mic', state: 'on' }, clock.now);
+    expect(links()).toEqual(['connecting']);
+    room.handle(ana!.id, { type: 'voice_link', to: ben!.id, state: 'direct' }, clock.now);
+    expect(links()).toEqual(['connecting']); // only one side has said so
+    room.handle(ben!.id, { type: 'voice_link', to: ana!.id, state: 'relay' }, clock.now);
+    expect(links()).toEqual(['relay']);
+    room.handle(ben!.id, { type: 'voice_link', to: ana!.id, state: 'failed' }, clock.now);
+    expect(links()).toEqual(['failed']);
+    expect(room.logText().filter((l) => /Voice could not connect Ben and Ana/.test(l))).toHaveLength(1);
+    room.handle(ben!.id, { type: 'voice_link', to: ana!.id, state: 'direct' }, clock.now);
+    expect(links()).toEqual(['direct']);
+    expect(code(() => room.handle(ben!.id, { type: 'voice_link', to: 'nobody', state: 'direct' }, clock.now))).toBe('bad_request');
+    room.handle(ana!.id, { type: 'mic', state: 'off' }, clock.now);
+    expect(links()).toEqual([]);
+    room.handle(ana!.id, { type: 'mic', state: 'on' }, clock.now);
+    expect(links()).toEqual(['connecting']); // a fresh start, not the old report
+    room.handle(ana!.id, { type: 'mic', state: 'off' }, clock.now);
+    room.handle(ben!.id, { type: 'mic', state: 'off' }, clock.now);
+
     // A microphone is reported as the member says it is, and nothing else.
     room.handle(ben!.id, { type: 'mic', state: 'muted' }, clock.now);
     expect(room.view(clock.now, ana!.id).members[1]!.mic).toBe('muted');

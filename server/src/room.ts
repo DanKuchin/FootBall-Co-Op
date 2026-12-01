@@ -40,6 +40,7 @@ import {
   type VoteChoice,
   BOARDROOM,
   stationAt,
+  type LinkState,
   type MicState,
   type StationId,
   type VoiceView,
@@ -281,6 +282,9 @@ export class Room {
   private whereTick = 0;
   private bell: { byId: string; untilMs: number } | null = null;
   private lastUsageMs: number | null = null;
+  /** What each browser says about its voice connection to each other member ("from>to"). */
+  private links = new Map<string, LinkState>();
+  private linkFailures = new Set<string>();
   /** Per member: time spent waiting on others, and which reports they opened. */
   private usage: Record<string, { waitMs: number; looks: string[] }> = {};
   /** Clips put on the TV since the current meeting began. */
@@ -363,6 +367,7 @@ export class Room {
     const m = this.members.find((x) => x.id === memberId);
     if (!m || m.connected === connected) return;
     m.connected = connected;
+    if (!connected) this.forgetLinks(m.id);
     this.lastActiveMs = nowMs;
     this.listener?.roomChanged();
   }
@@ -431,6 +436,8 @@ export class Room {
         return this.ringBell(member, nowMs);
       case 'mic':
         return this.setMic(member, msg.state);
+      case 'voice_link':
+        return this.setLink(member, msg.to, msg.state);
       case 'look':
         return this.look(member, msg.evidenceId);
       case 'mark':
@@ -489,18 +496,53 @@ export class Room {
     if (state !== 'off' && state !== 'on' && state !== 'muted') throw new RoomError('bad_request', 'Unknown microphone state.');
     if (member.mic === state) return;
     member.mic = state;
+    if (state === 'off') this.forgetLinks(member.id);
     this.listener?.roomChanged();
+  }
+
+  /** One browser's account of its voice connection to another member. Not saved: it is about this sitting. */
+  private setLink(member: Member, to: unknown, state: unknown): void {
+    if (typeof to !== 'string' || to === member.id || !this.members.some((m) => m.id === to)) throw new RoomError('bad_request', 'Unknown member.');
+    if (state !== 'connecting' && state !== 'direct' && state !== 'relay' && state !== 'failed') throw new RoomError('bad_request', 'Unknown connection state.');
+    const key = `${member.id}>${to}`;
+    if (this.links.get(key) === state) return;
+    this.links.set(key, state);
+    const pair = [member.id, to].sort().join('+');
+    if (state === 'failed' && !this.linkFailures.has(pair)) {
+      this.linkFailures.add(pair);
+      this.addLog('room', `Voice could not connect ${member.name} and ${this.members.find((m) => m.id === to)!.name}. Everything else still works for both of them.`);
+    }
+    this.listener?.roomChanged();
+  }
+
+  private forgetLinks(memberId: string): void {
+    for (const key of [...this.links.keys()]) if (key.split('>').includes(memberId)) this.links.delete(key);
+  }
+
+  private linkViews(): VoiceView['links'] {
+    const inVoice = this.members.filter((m) => m.connected && m.mic !== 'off');
+    const out: VoiceView['links'] = [];
+    for (let i = 0; i < inVoice.length; i++) {
+      for (let j = i + 1; j < inVoice.length; j++) {
+        const [a, b] = [inVoice[i]!.id, inVoice[j]!.id];
+        const says = [this.links.get(`${a}>${b}`), this.links.get(`${b}>${a}`)];
+        const up = says.every((s) => s === 'direct' || s === 'relay');
+        out.push({ a, b, state: says.includes('failed') ? 'failed' : up ? (says.includes('relay') ? 'relay' : 'direct') : 'connecting' });
+      }
+    }
+    return out;
   }
 
   /** Who hears whom: near each other while the board is spread around the room, everyone when it acts as one. */
   private voice(nowMs: number): VoiceView {
     const bell = this.bell ? { byId: this.bell.byId, secondsLeft: Math.max(0, Math.ceil((this.bell.untilMs - nowMs) / 1000)) } : null;
+    const links = this.linkViews();
     if (!WALKABLE.includes(this.phase)) {
-      return { mode: 'all', why: this.phase === 'matchday' || this.phase === 'review' ? 'Match voice: everyone hears everyone.' : 'Everyone hears everyone.', bell: null };
+      return { mode: 'all', why: this.phase === 'matchday' || this.phase === 'review' ? 'Match voice: everyone hears everyone.' : 'Everyone hears everyone.', bell: null, links };
     }
-    if (this.ballot) return { mode: 'all', why: 'A vote is open: the whole room hears it.', bell };
-    if (bell) return { mode: 'all', why: `${this.members.find((m) => m.id === bell.byId)?.name ?? 'Someone'} rang the bell: the whole room is listening.`, bell };
-    return { mode: 'near', why: '', bell: null };
+    if (this.ballot) return { mode: 'all', why: 'A vote is open: the whole room hears it.', bell, links };
+    if (bell) return { mode: 'all', why: `${this.members.find((m) => m.id === bell.byId)?.name ?? 'Someone'} rang the bell: the whole room is listening.`, bell, links };
+    return { mode: 'near', why: '', bell: null, links };
   }
 
   /** The reports a member is being shown: another department's, at its station, with whoever runs it standing there. */

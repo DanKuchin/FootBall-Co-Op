@@ -161,8 +161,9 @@ interface FixtureRecord {
   finished: boolean;
   /** The match-engine version it was played under. Only the same engine can replay it exactly. */
   engine: number;
-  /** The seed it was played from. Absent in older saves, which used the scenario's own. */
+  /** The seed it was played from, and how long it lasted. Absent in older saves, which used the scenario's own. */
   seed?: number;
+  spellSec?: number;
   /** Moments recruitment noted during the match, to bring back as clips. */
   marks?: Array<{ tick: number; clock: string; by: string }>;
 }
@@ -629,7 +630,8 @@ export class Room {
   /** Rebuild the passage a fixture was played with. */
   private defOf(r: FixtureRecord): PassageDef {
     const def = passageFor(this.sc, r.fixture, r.xi, r.captainId, { freshness: r.freshness, training: r.training });
-    return r.seed === undefined ? def : { ...def, seed: r.seed };
+    // A match is replayed as it was played, whatever this server's own settings are today.
+    return { ...def, seed: r.seed ?? def.seed, durationSec: r.spellSec ?? def.durationSec };
   }
 
   /** How many moments recruitment may note in one match. */
@@ -1248,6 +1250,7 @@ export class Room {
       finished: false,
       engine: ENGINE_VERSION,
       seed: this.def.seed,
+      spellSec: this.def.durationSec,
     };
     this.run++;
     this.ballot = null;

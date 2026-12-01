@@ -87,6 +87,8 @@ describe('the Thursday demo', () => {
     // If this fails the engine has changed and the demo's match can no longer be replayed: run `npm run demo:make`.
     expect(template.records[0].engine).toBe(ENGINE_VERSION);
     expect(typeof template.records[0].seed).toBe('number');
+    // It carries its own length, so its clips play on a server set up for shorter (or longer) spells.
+    expect(template.records[0].spellSec).toBe(240);
   });
 
   it('gives a new board the clip, the fitness report, the promise and something for recruitment', () => {

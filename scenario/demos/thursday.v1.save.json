@@ -543,7 +543,8 @@
    ],
    "finished": true,
    "engine": 4,
-   "seed": 31432039
+   "seed": 31432039,
+   "spellSec": 240
   }
  ],
  "freshness": {},
@@ -950,15 +951,15 @@
   "actionId": "meeting.close",
   "label": "End the meeting and go to the match",
   "terms": "Any offer still open is left behind. The eleven is set from the decisions made so far.",
-  "proposerId": "ofY9mLiH",
+  "proposerId": "66L8JTrt",
   "eligible": [
-   "ofY9mLiH",
-   "UzmKm3e5"
+   "66L8JTrt",
+   "FsrhYyXo"
   ],
   "threshold": 2,
   "votes": {
-   "ofY9mLiH": "yes",
-   "UzmKm3e5": "yes"
+   "66L8JTrt": "yes",
+   "FsrhYyXo": "yes"
   },
   "status": "passed",
   "openedAtMs": 1015200,

@@ -1,10 +1,13 @@
-import { money, type ActionId, type TrainingId } from '@fc/shared';
+import { type ActionId, type TrainingId } from '@fc/shared';
 import { buildPassage, type PassageDef } from '@fc/sim';
 import { playerById, type RescueScenario } from './scenario';
+import type { Phrases } from './text';
 
 // The club's books and the deals on the table. Pure functions over plain
 // data: every commitment is checked and applied in one step, and the same
-// state always produces the same eleven.
+// state always produces the same eleven. Whatever they write (a reason, a line
+// in the accounts, a note on the team sheet) is written from the phrasebook
+// they are handed: the room's language.
 
 export interface ClubState {
   cashK: number;
@@ -48,7 +51,7 @@ export interface ClubState {
 
 export type ClubEvent = 'deadline' | 'leadNews' | 'closed';
 
-export function newClub(sc: RescueScenario, roll: number): ClubState {
+export function newClub(sc: RescueScenario, roll: number, t: Phrases): ClubState {
   const deadlineAtMs = sc.bid.deadlineSec * 1000;
   const leadNewsAtMs = deadlineAtMs + sc.lead.newsDelaySec * 1000;
   return {
@@ -75,7 +78,7 @@ export function newClub(sc: RescueScenario, roll: number): ClubState {
     closesAtMs: leadNewsAtMs + sc.lead.windowSec * 1000,
     deadlinePassed: false,
     closed: false,
-    ledger: [{ label: 'Transfer funds at the start of the window', amountK: sc.club.cashK }],
+    ledger: [{ label: t.club.ledger.opening, amountK: sc.club.cashK }],
   };
 }
 
@@ -83,40 +86,39 @@ export function wageBill(club: ClubState, sc: RescueScenario): number {
   return club.roster.reduce((sum, id) => sum + (playerById(sc, id).wageK ?? 0), 0);
 }
 
-function affordable(club: ClubState, sc: RescueScenario, feeK: number, wageK: number): string {
-  if (club.cashK < feeK) return `We have ${money(club.cashK)} and the fee is ${money(feeK)}.`;
+function affordable(club: ClubState, sc: RescueScenario, feeK: number, wageK: number, t: Phrases): string {
+  if (club.cashK < feeK) return t.club.blocked.cash(club.cashK, feeK);
   const bill = wageBill(club, sc) + wageK;
-  if (bill > sc.club.wageBudgetK) {
-    return `Wages would be ${money(bill)} a week against a budget of ${money(sc.club.wageBudgetK)}.`;
-  }
+  if (bill > sc.club.wageBudgetK) return t.club.blocked.wages(bill, sc.club.wageBudgetK);
   return '';
 }
 
 /** Why this commitment cannot be made right now, or '' if it can. */
-export function blocker(club: ClubState, sc: RescueScenario, action: ActionId): string {
+export function blocker(club: ClubState, sc: RescueScenario, action: ActionId, t: Phrases): string {
+  const no = t.club.blocked;
   switch (action) {
     case 'bid.accept':
-      if (club.bid === 'accepted') return 'The sale is already agreed.';
-      if (club.bid === 'expired') return `${sc.bid.from} withdrew the offer at the deadline.`;
+      if (club.bid === 'accepted') return no.saleAgreed;
+      if (club.bid === 'expired') return no.bidWithdrawn(sc.bid.from);
       return '';
     case 'firm.sign':
-      if (club.firm === 'signed') return 'He has already signed.';
-      if (club.firm === 'expired') return 'The deal lapsed at the deadline.';
-      return affordable(club, sc, sc.firm.feeK, sc.firm.wageK);
+      if (club.firm === 'signed') return no.alreadySigned;
+      if (club.firm === 'expired') return no.dealLapsed;
+      return affordable(club, sc, sc.firm.feeK, sc.firm.wageK, t);
     case 'lead.sign':
-      if (club.lead === 'unknown') return `${sc.lead.from} have not answered yet.`;
-      if (club.lead === 'gone') return `${sc.lead.from} decided to keep him.`;
-      if (club.lead === 'signed') return 'He has already signed.';
-      if (club.lead === 'expired') return 'We left it too late.';
-      return affordable(club, sc, sc.lead.feeK, sc.lead.wageK);
+      if (club.lead === 'unknown') return no.noAnswerYet(sc.lead.from);
+      if (club.lead === 'gone') return no.keepingHim(sc.lead.from);
+      if (club.lead === 'signed') return no.alreadySigned;
+      if (club.lead === 'expired') return no.tooLate;
+      return affordable(club, sc, sc.lead.feeK, sc.lead.wageK, t);
     case 'promise.make':
-      if (club.promise !== 'none') return 'The promise has already been made.';
-      if (!club.roster.includes(sc.promise.playerId)) return 'He is no longer at the club.';
+      if (club.promise !== 'none') return no.promiseMade;
+      if (!club.roster.includes(sc.promise.playerId)) return no.notAtClub;
       return '';
     case 'meeting.close':
       return '';
     default:
-      return 'Not a club decision.';
+      return no.notClubDecision;
   }
 }
 
@@ -125,8 +127,8 @@ export function blocker(club: ClubState, sc: RescueScenario, action: ActionId): 
  * commitment (the offer may have lapsed during the vote) and changes cash,
  * roster and deal status together or not at all.
  */
-export function commit(club: ClubState, sc: RescueScenario, action: ActionId): { ok: boolean; reason: string } {
-  const reason = blocker(club, sc, action);
+export function commit(club: ClubState, sc: RescueScenario, action: ActionId, t: Phrases): { ok: boolean; reason: string } {
+  const reason = blocker(club, sc, action, t);
   if (reason) return { ok: false, reason };
   const captain = playerById(sc, sc.captainId);
   switch (action) {
@@ -134,19 +136,19 @@ export function commit(club: ClubState, sc: RescueScenario, action: ActionId): {
       club.cashK += sc.bid.feeK;
       club.roster = club.roster.filter((id) => id !== sc.captainId);
       club.bid = 'accepted';
-      club.ledger.push({ label: `${captain.name} sold to ${sc.bid.from}`, amountK: sc.bid.feeK });
+      club.ledger.push({ label: t.club.ledger.sold(captain.name, sc.bid.from), amountK: sc.bid.feeK });
       break;
     case 'firm.sign':
       club.cashK -= sc.firm.feeK;
       club.roster = [...club.roster, sc.firm.player.id];
       club.firm = 'signed';
-      club.ledger.push({ label: `${sc.firm.player.name} signed from ${sc.firm.from}`, amountK: -sc.firm.feeK });
+      club.ledger.push({ label: t.club.ledger.signed(sc.firm.player.name, sc.firm.from), amountK: -sc.firm.feeK });
       break;
     case 'lead.sign':
       club.cashK -= sc.lead.feeK;
       club.roster = [...club.roster, sc.lead.player.id];
       club.lead = 'signed';
-      club.ledger.push({ label: `${sc.lead.player.name} signed from ${sc.lead.from}`, amountK: -sc.lead.feeK });
+      club.ledger.push({ label: t.club.ledger.signed(sc.lead.player.name, sc.lead.from), amountK: -sc.lead.feeK });
       break;
     case 'promise.make':
       club.promise = 'made';
@@ -200,7 +202,7 @@ export interface Lineup {
 }
 
 /** The eleven for the first match, which follows from the board's transfer decisions. */
-export function lineup(club: ClubState, sc: RescueScenario): Lineup {
+export function lineup(club: ClubState, sc: RescueScenario, t: Phrases): Lineup {
   const xi = [...sc.xi];
   const notes: Record<string, string> = {};
   const captain = playerById(sc, sc.captainId);
@@ -209,17 +211,17 @@ export function lineup(club: ClubState, sc: RescueScenario): Lineup {
   if (!hasCaptain) {
     if (club.lead === 'signed') {
       xi[captainSlot] = sc.lead.player.id;
-      notes[sc.lead.player.id] = `Signed from ${sc.lead.from} to replace ${captain.name}.`;
+      notes[sc.lead.player.id] = t.club.notes.signedToReplace(sc.lead.from, captain.name);
     } else if (club.firm === 'signed') {
       xi[captainSlot] = sc.firm.player.id;
-      notes[sc.firm.player.id] = `Signed from ${sc.firm.from} to replace ${captain.name}.`;
+      notes[sc.firm.player.id] = t.club.notes.signedToReplace(sc.firm.from, captain.name);
     } else {
       xi[captainSlot] = sc.successorId;
-      notes[sc.successorId] = `Starts because ${captain.name} was sold and nobody was signed.`;
+      notes[sc.successorId] = t.club.notes.startsUnsigned(captain.name);
     }
   }
   const captainId = hasCaptain ? sc.captainId : sc.viceCaptainId;
-  if (!hasCaptain) notes[sc.viceCaptainId] = `Takes the armband now ${captain.name} has gone.`;
+  if (!hasCaptain) notes[sc.viceCaptainId] = t.club.notes.armband(captain.name);
   return { xi, captainId, notes };
 }
 
@@ -249,17 +251,5 @@ export function passageFor(
   });
 }
 
-export const TRAINING: Record<TrainingId, { label: string; terms: string }> = {
-  recovery: {
-    label: 'Train for recovery',
-    terms: 'A light week. Tired legs get most of their pace back. Nothing else is worked on.',
-  },
-  restDefence: {
-    label: 'Train rest defence',
-    terms: 'The back four stays deeper while we attack. Fewer runs in behind us; less support going forward.',
-  },
-  buildup: {
-    label: 'Train playing out',
-    terms: 'Fewer passes given away, a little more created. Nothing for tired legs or the space behind us.',
-  },
-};
+/** The week's training focuses. What each is called and what it does is in the phrasebook (`wording.training`). */
+export const TRAINING_IDS: TrainingId[] = ['recovery', 'restDefence', 'buildup'];

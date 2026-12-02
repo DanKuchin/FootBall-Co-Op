@@ -1,6 +1,7 @@
-import { money, type StandingView } from '@fc/shared';
+import type { StandingView } from '@fc/shared';
 import type { ClubState } from './club';
 import { playerById, type RescueScenario } from './scenario';
+import type { Phrases, Score } from './text';
 
 // What the week is for. The board answers to two judges who want different
 // things, the supporters who elected it and the bank that funds it, and to
@@ -9,45 +10,43 @@ import { playerById, type RescueScenario } from './scenario';
 
 export type TrustEvent = 'sold' | 'firm' | 'lead' | 'nobody' | 'kept' | 'broken' | 'won' | 'drew' | 'lost' | 'loaned' | 'stayed';
 
-/** What the supporters' trust makes of something, and how far it moves them. */
-export function reaction(sc: RescueScenario, ev: TrustEvent, detail = ''): { delta: number; text: string } {
+/** How far each thing moves the supporters. What they say about it is in the phrasebook. */
+const DELTA: Record<TrustEvent, number> = { sold: -14, firm: 5, lead: 8, nobody: -6, kept: 6, broken: -8, won: 10, drew: 1, lost: -8, loaned: -3, stayed: 2 };
+
+/** What the supporters' trust makes of something, and how far it moves them. A result comes with its score. */
+export function reaction(sc: RescueScenario, ev: TrustEvent, t: Phrases, score?: Score): { delta: number; text: string } {
   const cap = playerById(sc, sc.captainId).name;
   const kid = playerById(sc, sc.promise.playerId).name;
-  switch (ev) {
-    case 'sold':
-      return { delta: -14, text: `Half the North Stand has ${cap} on its back. You have sold the one player this ground stands up for. It had better be for something.` };
-    case 'firm':
-      return { delta: 5, text: `${sc.firm.player.name} is a proper centre-half. People can live with that.` };
-    case 'lead':
-      return { delta: 8, text: `${sc.lead.player.name} is the one everybody wanted. Somebody up there has a plan after all.` };
-    case 'nobody':
-      return { delta: -6, text: `The captain sold and nobody signed. Is that money for football, or for the bank?` };
-    case 'kept':
-      return { delta: 6, text: `A ${sc.club.name} lad starting at centre-half. That is what this club is supposed to be for.` };
-    case 'broken':
-      return { delta: -8, text: `${kid} was told he would play and did not. What is this board's word worth now?` };
-    case 'won':
-      return { delta: 10, text: `${detail}. They went home singing. Do that again.` };
-    case 'drew':
-      return { delta: 1, text: `${detail}. A point is a point down here.` };
-    case 'lost':
-      return { delta: -8, text: `${detail}. People pay to watch this, and they are counting the points.` };
-    case 'loaned':
-      return { delta: -3, text: `${kid} sent out on loan. Our own, playing for somebody else.` };
-    case 'stayed':
-      return { delta: 2, text: `${kid} stays. Good. Play him.` };
-  }
+  const said = t.standing.said;
+  const result: Score = score ?? { home: sc.club.name, homeGoals: 0, away: '', awayGoals: 0 };
+  const text: Record<TrustEvent, () => string> = {
+    sold: () => said.sold(cap),
+    firm: () => said.firm(sc.firm.player.name),
+    lead: () => said.lead(sc.lead.player.name),
+    nobody: () => said.nobody,
+    kept: () => said.kept(sc.club.name),
+    broken: () => said.broken(kid),
+    won: () => said.won(result),
+    drew: () => said.drew(result),
+    lost: () => said.lost(result),
+    loaned: () => said.loaned(kid),
+    stayed: () => said.stayed(kid),
+  };
+  return { delta: DELTA[ev], text: text[ev]() };
 }
 
 /** Move the supporters and remember what was said. */
-export function react(club: ClubState, sc: RescueScenario, ev: TrustEvent, detail = ''): { delta: number; text: string } {
-  const r = reaction(sc, ev, detail);
+export function react(club: ClubState, sc: RescueScenario, ev: TrustEvent, t: Phrases, score?: Score): { delta: number; text: string } {
+  const r = reaction(sc, ev, t, score);
   club.trust = Math.max(0, Math.min(100, club.trust + r.delta));
   club.said.push(r);
   return r;
 }
 
-const mood = (trust: number) => (trust < 30 ? 'calling for the board to go' : trust < 45 ? 'restless' : trust < 60 ? 'watching closely' : trust < 75 ? 'behind you' : 'singing your names');
+const mood = (trust: number, t: Phrases) => {
+  const m = t.standing.mood;
+  return trust < 30 ? m.out : trust < 45 ? m.restless : trust < 60 ? m.watching : trust < 75 ? m.behind : m.singing;
+};
 
 /** A small repeatable shuffle, so the other clubs' results are the same every time this room is opened. */
 function roll(seed: number, n: number): number {
@@ -73,88 +72,79 @@ export function table(sc: RescueScenario, club: ClubState, ours: string[]): Stan
   return rows.map((r, i) => ({ pos: top + i, name: r.name, pts: r.pts, us: r.us, down: top + i >= sc.standing.dropFrom }));
 }
 
-export function standingView(sc: RescueScenario, club: ClubState, ours: string[], over: boolean): StandingView {
-  const t = table(sc, club, ours);
-  const us = t.find((r) => r.us)!;
-  const safe = t.filter((r) => !r.down);
-  const firstDown = t.find((r) => r.down);
+export function standingView(sc: RescueScenario, club: ClubState, ours: string[], over: boolean, t: Phrases): StandingView {
+  const st = t.standing;
+  const rows = table(sc, club, ours);
+  const us = rows.find((r) => r.us)!;
+  const safe = rows.filter((r) => !r.down);
+  const firstDown = rows.find((r) => r.down);
   const lastSafe = safe.at(-1)!;
   const gap = us.down ? lastSafe.pts - us.pts : us.pts - (firstDown?.pts ?? 0);
   const tableNote = us.down
-    ? `${sc.club.name} are in the bottom three, ${gap === 0 ? 'level on points with safety' : `${gap} point${gap === 1 ? '' : 's'} from safety`}.`
+    ? gap === 0
+      ? st.tableNote.levelBelow(sc.club.name)
+      : st.tableNote.below(sc.club.name, gap)
     : gap === 0
-      ? `${sc.club.name} are level on points with the bottom three.`
-      : `${sc.club.name} are ${gap} point${gap === 1 ? '' : 's'} above the bottom three.`;
-  const bankOk = club.cashK >= sc.standing.bankTargetK;
-  const bankText = bankOk
-    ? `${money(club.cashK)} in the account against the ${money(sc.standing.bankTargetK)} the bank asked for.`
-    : `${money(club.cashK)} in the account. The bank asked for ${money(sc.standing.bankTargetK)} by Monday: ${money(sc.standing.bankTargetK - club.cashK)} short.`;
+      ? st.tableNote.levelAbove(sc.club.name)
+      : st.tableNote.above(sc.club.name, gap);
+  const target = sc.standing.bankTargetK;
+  const bankOk = club.cashK >= target;
+  const bankText = bankOk ? st.bank.ok(club.cashK, target) : st.bank.short(club.cashK, target);
 
   let verdict: StandingView['verdict'] = null;
   if (over) {
-    const league = { who: 'The table', ok: !us.down, text: tableNote };
+    const league = { who: st.judges.table, ok: !us.down, text: tableNote };
+    const v = st.trustVerdict;
     const fans = {
-      who: `${sc.standing.supporters}, supporters' trust`,
+      who: st.judges.supporters(sc.standing.supporters),
       ok: club.trust >= 50,
-      text:
-        club.trust >= 65
-          ? `"The trust will stand behind this board at the AGM. Don't waste it."`
-          : club.trust >= 50
-            ? `"You get the benefit of the doubt, and there will be questions at the AGM."`
-            : club.trust >= 35
-              ? `"There is a motion of no confidence going round. I have not signed it. Yet."`
-              : `"The motion of no confidence has its signatures. We will see you at the AGM."`,
+      text: club.trust >= 65 ? v.behind : club.trust >= 50 ? v.doubt : club.trust >= 35 ? v.motion : v.signed,
     };
     const bank = {
-      who: `${sc.standing.banker}, the bank`,
+      who: st.judges.bank(sc.standing.banker),
       ok: bankOk,
-      text: bankOk ? `"The facility is renewed. Thank you for taking it seriously."` : `"We asked for ${money(sc.standing.bankTargetK)} and you have ${money(club.cashK)}. Next month's wage budget comes down until that is put right."`,
+      text: bankOk ? st.bankVerdict.ok : st.bankVerdict.short(target, club.cashK),
     };
     const judges = [league, fans, bank];
     const ok = judges.filter((j) => j.ok).length;
-    verdict = {
-      headline: ok === 3 ? 'A week the board can be proud of' : ok === 2 ? 'The board survives the week' : ok === 1 ? 'The board is on borrowed time' : 'The board has lost the room',
-      judges,
-    };
+    verdict = { headline: st.verdict[ok]!, judges };
   }
   return {
-    objective: [
-      `Stay out of the bottom three`,
-      `Keep the supporters`,
-      `${money(sc.standing.bankTargetK)} for the bank by Monday`,
-    ],
-    supporters: { trust: club.trust, mood: mood(club.trust), said: club.said.slice(-3) },
-    bank: { cashK: club.cashK, targetK: sc.standing.bankTargetK, ok: bankOk, text: bankText },
-    table: t,
+    objective: st.objective(target),
+    supporters: { trust: club.trust, mood: mood(club.trust, t), said: club.said.slice(-3) },
+    bank: { cashK: club.cashK, targetK: target, ok: bankOk, text: bankText },
+    table: rows,
     tableNote,
     verdict,
   };
 }
 
 /** What a proposal would do to the two judges, shown before anyone votes. Directions only: nobody knows the size. */
-export function sway(actionId: string): string[] {
+export function sway(actionId: string, t: Phrases): string[] {
+  const s = t.standing.sway;
   switch (actionId) {
     case 'bid.accept':
-      return ['Supporters ▼▼', 'Bank ▲▲'];
+      return [...s.sell];
     case 'firm.sign':
-      return ['Supporters ▲', 'Bank ▼'];
+      return [...s.signFirm];
     case 'lead.sign':
-      return ['Supporters ▲', 'Bank ▼▼'];
+      return [...s.signLead];
     case 'promise.make':
-      return ['Supporters ▲ if kept, ▼ if broken'];
+      return [...s.promise];
     case 'loan.accept':
-      return ['Supporters ▼', 'Bank ▲'];
+      return [...s.loan];
     case 'week.close':
-      return ['Supporters ▲'];
+      return [...s.turnDown];
     default:
       return [];
   }
 }
 
 /** What the home end has painted on a bedsheet this week. */
-export function banner(sc: RescueScenario, club: ClubState): string {
-  if (club.trust < 35) return 'BOARD OUT';
-  if (club.bid === 'accepted' && club.trust < 50) return `THANKS ${playerById(sc, sc.captainId).name.toUpperCase()}`;
-  if (club.trust >= 68) return 'WE BELIEVE';
-  return `UP THE ${sc.club.shortName}`;
+export function banner(sc: RescueScenario, club: ClubState, t: Phrases): string {
+  const b = t.standing.banner;
+  if (club.trust < 35) return b.boardOut;
+  if (club.bid === 'accepted' && club.trust < 50) return b.thanks(playerById(sc, sc.captainId).name);
+  if (club.trust >= 68) return b.believe;
+  return b.upThe(sc.club.shortName);
 }

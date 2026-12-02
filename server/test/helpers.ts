@@ -1,17 +1,31 @@
-import { BOARDROOM, type ActionId, type StationId } from '@fc/shared';
+import { BOARDROOM, type ActionId, type Lang, type StationId } from '@fc/shared';
 import { Room, RoomError, type RoomWorld } from '../src/room';
-import { buildWorld } from '../src/world';
+import type { Phrases } from '../src/text';
+import type { Names } from '../src/text/names';
+import { watchOnce, worldIn, type Watching } from '../src/world';
+
+let watched: Watching | null = null;
+/** What the staff watched, once for every test world: few staff runs, so tests start quickly. */
+export function testWatching(): Watching {
+  watched ??= watchOnce({ captainHigh: 4, captainDeep: 2, successor: 2, firm: 3, lead: 2, opponent: 2 });
+  return watched;
+}
 
 let cached: RoomWorld | null = null;
-/** A small world: few staff runs, so tests start quickly. */
+/** A small world, in English. */
 export function testWorld(): RoomWorld {
-  cached ??= buildWorld({ captainHigh: 4, captainDeep: 2, successor: 2, firm: 3, lead: 2, opponent: 2 });
+  cached ??= worldIn(testWatching(), 'en');
   return cached;
 }
 
-export function setup(names: string[], roll = 0) {
+/** The same small world in another language, or with a phrasebook and names of the test's own. Nothing is watched again. */
+export function testWorldIn(lang: Lang, t?: Phrases, names?: Names): RoomWorld {
+  return worldIn(testWatching(), lang, t, names);
+}
+
+export function setup(names: string[], roll = 0, world: RoomWorld = testWorld()) {
   let now = 1_000_000;
-  const room = new Room('TEST', testWorld(), now, roll);
+  const room = new Room('TEST', world, now, roll);
   const members = names.map((n) => {
     const m = room.addMember(n);
     room.setConnected(m.id, true, now);

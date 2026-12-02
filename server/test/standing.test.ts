@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { banner, reaction, standingView, sway, table } from '../src/standing';
 import { newClub } from '../src/club';
 import { code, setup, testWorld } from './helpers';
+import { en } from '../src/text';
 
 const sc = testWorld().sc;
 
 describe('what the board answers to', () => {
   it('starts two points above the bottom three, with the supporters undecided and the bank short', () => {
-    const view = standingView(sc, newClub(sc, 0.3), [], false);
+    const view = standingView(sc, newClub(sc, 0.3, en), [], false, en);
     expect(view.table.map((r) => `${r.pos} ${r.name} ${r.pts}${r.down ? ' down' : ''}`)).toEqual([
       '15 Ashby Vale 36', '16 Kingsmoor 34', '17 Millfield 31', '18 Thornaby 29 down', '19 Port Elwin 28 down', '20 Sedge Park 24 down',
     ]);
@@ -20,35 +21,35 @@ describe('what the board answers to', () => {
   });
 
   it('lets a board that keeps the captain satisfy the bank only by loaning out a player the scout has seen', () => {
-    const club = newClub(sc, 0.3);
+    const club = newClub(sc, 0.3, en);
     // The two things the loan can be worth: seen on Saturday, or not.
     club.cashK = 4000 + sc.loan.feeK;
-    expect(standingView(sc, club, [], true).bank.ok).toBe(true);
+    expect(standingView(sc, club, [], true, en).bank.ok).toBe(true);
     club.cashK = 4000 + sc.loan.unseenFeeK!;
-    expect(standingView(sc, club, [], true).bank).toMatchObject({ ok: false });
-    expect(standingView(sc, club, [], true).bank.text).toMatch(/£40k short/);
+    expect(standingView(sc, club, [], true, en).bank).toMatchObject({ ok: false });
+    expect(standingView(sc, club, [], true, en).bank.text).toMatch(/£40k short/);
     // Selling him satisfies it even after the dearer signing.
     club.cashK = 4000 + sc.bid.feeK - sc.lead.feeK;
-    expect(standingView(sc, club, [], true).bank.ok).toBe(true);
+    expect(standingView(sc, club, [], true, en).bank.ok).toBe(true);
   });
 
   it('moves the table with our results, and the other clubs the same way every time', () => {
-    const club = newClub(sc, 0.3);
+    const club = newClub(sc, 0.3, en);
     const won = table(sc, club, ['W', 'W']).find((r) => r.us)!;
     const lost = table(sc, club, ['L', 'L']).find((r) => r.us)!;
     expect(won.pts).toBe(37);
     expect(lost.pts).toBe(31);
     expect(won.pos).toBeLessThanOrEqual(lost.pos);
     expect(table(sc, club, ['D', 'L'])).toEqual(table(sc, club, ['D', 'L']));
-    expect(table(sc, newClub(sc, 0.9), ['D', 'L'])).not.toEqual(table(sc, club, ['D', 'L']));
+    expect(table(sc, newClub(sc, 0.9, en), ['D', 'L'])).not.toEqual(table(sc, club, ['D', 'L']));
   });
 
   it('puts the two judges on opposite sides of the big decision, and says so before the vote', () => {
-    expect(sway('bid.accept')).toEqual(['Supporters ▼▼', 'Bank ▲▲']);
-    expect(sway('lead.sign')).toEqual(['Supporters ▲', 'Bank ▼▼']);
-    expect(sway('train:recovery')).toEqual([]);
-    expect(reaction(sc, 'sold').delta).toBeLessThan(0);
-    expect(reaction(sc, 'won', 'Millfield 2, Northgate 1').text).toMatch(/^Millfield 2, Northgate 1\. /);
+    expect(sway('bid.accept', en)).toEqual(['Supporters ▼▼', 'Bank ▲▲']);
+    expect(sway('lead.sign', en)).toEqual(['Supporters ▲', 'Bank ▼▼']);
+    expect(sway('train:recovery', en)).toEqual([]);
+    expect(reaction(sc, 'sold', en).delta).toBeLessThan(0);
+    expect(reaction(sc, 'won', en, { home: 'Millfield', homeGoals: 2, away: 'Northgate', awayGoals: 1 }).text).toMatch(/^Millfield 2, Northgate 1\. /);
     const { room, members, clock, pass } = setup(['Ana', 'Ben'], 0);
     room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
     const sell = room.view(clock.now, members[0]!.id).proposals.find((p) => p.actionId === 'bid.accept')!;
@@ -73,7 +74,7 @@ describe('what the board answers to', () => {
     view = room.view(clock.now, members[0]!.id);
     expect(view.standing.supporters.trust).toBe(30);
     expect(view.standing.supporters.mood).toBe('restless');
-    expect(banner(sc, room.club)).toBe('BOARD OUT');
+    expect(banner(sc, room.club, en)).toBe('BOARD OUT');
     expect(code(() => room.handle(members[0]!.id, { type: 'kick_off' }, clock.now))).toBe('ok');
   });
 

@@ -18,7 +18,11 @@ export type MatchPhase = 'pre' | 'live' | 'finished';
 
 // ---------------------------------------------------------------- actions
 
-/** A live tactical change the board can put to a vote. The ballot shows `label` and `terms` verbatim. */
+/**
+ * A live tactical change the board can put to a vote. `label` and `terms` are its English wording, kept
+ * for anything that still reads them; what a ballot shows comes from the room's phrasebook
+ * (server/src/text, `wording.tactic`), in the room's language.
+ */
 export interface ActionDef {
   id: TacticId;
   label: string;
@@ -90,6 +94,7 @@ export const ACTIONS: Record<TacticId, ActionDef> = {
   },
 };
 
+// English labels the pitch draws over a change of plan. The server does not use them: its words come from its phrasebook.
 export const BUILDUP_LABEL: Record<Buildup, string> = { short: 'Playing through the press', long: 'Going over the press', mixed: 'Short or long as they see fit' };
 
 export const LINE_HEIGHT_LABEL: Record<LineHeight, string> = {

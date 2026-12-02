@@ -12,7 +12,7 @@ import {
   TICKS_PER_SECOND,
   cleanName,
   formatClock,
-  money,
+  isLang,
   type ActionId,
   type ActiveInstructionView,
   type CalloutView,
@@ -23,6 +23,7 @@ import {
   type DealView,
   type DecisionView,
   type ErrorCode,
+  type Lang,
   type LineupSlot,
   type LogEntry,
   type LogKind,
@@ -70,11 +71,12 @@ import {
   legCost,
 } from '@fc/sim';
 import { castVote, expireBallot, openBallot, tally, type Ballot } from './ballot';
-import { TRAINING, advanceClock, blocker, commit, lineup, newClub, passageFor, settleClock, wageBill, type ClubEvent, type ClubState } from './club';
-import { ROLES, buildDayEvidence, buildMondayEvidence } from './evidence';
+import { TRAINING_IDS, advanceClock, blocker, commit, lineup, newClub, passageFor, settleClock, wageBill, type ClubEvent, type ClubState } from './club';
+import { buildDayEvidence, buildMondayEvidence, unseenLoanFeeK } from './evidence';
 import { IncompatibleSave, SAVE_VERSION, migrateSave } from './saves';
 import { toStatic, type Insights } from './insights';
 import { playerById, type RescueScenario } from './scenario';
+import type { Carried, Doing, GoalSource, Phrases, Score } from './text';
 import type { EvidenceCard } from '@fc/shared';
 
 const TICK_MS = 1000 / TICKS_PER_SECOND;
@@ -88,7 +90,6 @@ const HIGHLIGHTS_FACTOR = 3;
 /** "Just the result": the whole match in a second or two. */
 const RESULT_SPEED = 400;
 const DANGER_ZONE = 23;
-const WATCH_SAID: Record<WatchMode, string> = { full: 'in full', highlights: 'as highlights', result: 'as a result only' };
 const LOG_LIMIT = 80;
 const CHECKPOINT_EVERY_TICKS = 100;
 const CLIP_FRAME_MS = 100;
@@ -139,11 +140,18 @@ export interface RoomListener {
   where?(at: Array<[string, number, number]>): void;
 }
 
-/** What the room needs to know about the world. Computed once per server. */
+/**
+ * What the room needs to know about the world. Computed once per server and per language: a room is
+ * played in one language, and everything it says comes from that language's phrasebook.
+ */
 export interface RoomWorld {
+  /** The scenario, with its names as this language writes them. */
   sc: RescueScenario;
   insights: Insights;
   evidence: EvidenceCard[];
+  lang: Lang;
+  /** The phrasebook: every sentence the room says. */
+  t: Phrases;
 }
 
 /** A moment in a match worth watching again. A clip of it is the match played back around `tick`. */
@@ -157,6 +165,8 @@ interface Incident {
   duel?: { who: number; text: string; good: boolean };
   /** Set when the other side won the ball in our half while we were building up. */
   press?: true;
+  /** Who it involved, as places in the two elevens (0..21), so nobody has to look for a name in `text`. Absent in older saves. */
+  players?: number[];
 }
 
 /** Everything needed to replay a fixture exactly and to say what happened in it. */
@@ -198,13 +208,6 @@ type Stage = 'meeting' | 'match1' | 'day' | 'match2' | 'monday';
 /** Voting on the club day waits this long, at most, for everyone to lodge their own view. */
 const PREFERENCE_WAIT_MS = 60_000;
 
-/** What happened to the balls played in behind on one centre-back's side. It counts; it does not blame. */
-function behindLine(race: { passes: number; lost: number }): string {
-  if (!race.passes) return 'no ball went in behind on his side';
-  if (race.passes === 1) return `1 ball went in behind on his side and ${race.lost ? 'the runner got to it first' : 'it was dealt with'}`;
-  return `${race.passes} balls went in behind on his side and ${race.lost ? `the runner got to ${race.lost === race.passes ? 'all of them' : race.lost} first` : 'all were dealt with'}`;
-}
-
 interface Decision {
   stage: Stage;
   actionId: ActionId;
@@ -221,6 +224,8 @@ interface Decision {
 /** Everything needed to bring a room back after the server restarts. */
 export interface RoomSave {
   saveVersion: 6;
+  /** The language the room is played in, and so the language of every text in the save. Absent in older saves: English. */
+  lang?: Lang;
   code: string;
   scenarioId: string;
   scenarioVersion: number;
@@ -341,7 +346,7 @@ export class Room {
     roll = Math.random(),
   ) {
     const sc = world.sc;
-    this.club = newClub(sc, roll);
+    this.club = newClub(sc, roll, world.t);
     this.xi = [...sc.xi];
     this.captainId = sc.captainId;
     this.def = passageFor(sc, 1, this.xi, this.captainId);
@@ -367,10 +372,31 @@ export class Room {
     return this.world.sc;
   }
 
+  /** The room's phrasebook. Every sentence a player reads is written from it. */
+  get t(): Phrases {
+    return this.world.t;
+  }
+
+  get lang(): Lang {
+    return this.world.lang;
+  }
+
+  /** A final score with the clubs' full names, or their three letters. */
+  private scoreOf(score: { home: number; away: number }, fixture: 1 | 2, short = false): Score {
+    const opp = fixture === 1 ? this.sc.opponent : this.sc.fixtureTwo.opponent;
+    return { home: short ? this.sc.club.shortName : this.sc.club.name, homeGoals: score.home, away: short ? opp.shortName : opp.name, awayGoals: score.away };
+  }
+
+  /** A vote as the minutes keep it. */
+  private carried(d: Decision): Carried {
+    return { label: d.label, yes: d.votes.filter((v) => v.choice === 'yes').length, no: d.votes.filter((v) => v.choice === 'no').length, proposer: d.proposer };
+  }
+
   // ------------------------------------------------------------ membership
 
   addMember(rawName: string): Member {
     const name = cleanName(rawName);
+    // Said to a browser that is not in the room yet: English, and the client words it from the code.
     if (!name) throw new RoomError('bad_request', 'Enter a display name.');
     if (this.members.length >= MAX_MEMBERS) {
       throw new RoomError('room_full', `This room already has ${MAX_MEMBERS} board members.`);
@@ -386,7 +412,7 @@ export class Room {
       ...seated({ id: '', token: '', name, seat: this.members.length, roles: [] }),
     };
     this.members.push(member);
-    this.addLog('room', `${name} joined the board.`);
+    this.addLog('room', this.t.log.joined(name));
     // Someone arriving after the meeting opened takes a department off the busiest member.
     if (this.phase !== 'lobby') this.shareOutRoles();
     this.listener?.dirty();
@@ -445,7 +471,7 @@ export class Room {
 
   handle(memberId: string, msg: ClientMessage, nowMs: number): void {
     const member = this.members.find((m) => m.id === memberId);
-    if (!member) throw new RoomError('bad_identity', 'Unknown member.');
+    if (!member) throw new RoomError('bad_identity', this.t.errors.unknownMember);
     this.lastActiveMs = nowMs;
     switch (msg.type) {
       case 'claim_role':
@@ -487,14 +513,14 @@ export class Room {
       case 'mark':
         return this.mark(member);
       default:
-        throw new RoomError('bad_request', 'Unexpected message.');
+        throw new RoomError('bad_request', this.t.errors.unexpected);
     }
   }
 
   // ------------------------------------------------------------ boardroom
 
   private walk(member: Member, x: unknown, y: unknown): void {
-    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new RoomError('bad_request', 'Walk where?');
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new RoomError('bad_request', this.t.errors.walkWhere);
     if (!WALKABLE.includes(this.phase)) return; // everyone is at the TV, or not in the room yet
     member.path = planPath(member.pos, [x, y]);
   }
@@ -532,14 +558,15 @@ export class Room {
     if (!WALKABLE.includes(this.phase)) return;
     if (this.bell) return; // it is already ringing
     this.bell = { byId: member.id, untilMs: nowMs + BOARDROOM.bellSec * 1000 };
-    this.addLog('room', `${member.name} rang the bell.`);
+    this.addLog('room', this.t.log.rangBell(member.name));
     this.listener?.roomChanged();
   }
 
   /** What "ready" means right now, if anything: leaving the meeting for the match, or handing in the team sheet. */
-  private gate(): RoomView['gate'] {
-    if (this.phase === 'aftermath') return { label: 'Go to the match', note: this.wording('meeting.close')!.terms };
-    if (this.phase === 'clubday') return { label: 'Hand in the team sheet', note: this.wording('day.close')!.terms };
+  private gate(): (NonNullable<RoomView['gate']> & { ready: string }) | null {
+    const g = this.t.gate;
+    if (this.phase === 'aftermath') return { label: g.toMatch.label, note: this.wording('meeting.close')!.terms, ready: g.toMatch.ready };
+    if (this.phase === 'clubday') return { label: g.teamSheet.label, note: this.wording('day.close')!.terms, ready: g.teamSheet.ready };
     return null;
   }
 
@@ -560,9 +587,9 @@ export class Room {
     const present = this.members.filter((m) => m.connected);
     if (ready && present.length > 0 && present.every((m) => this.ready.has(m.id)) && !this.ballot) {
       this.ready.clear();
-      this.addLog('room', `Everyone is ready: ${gate.label.charAt(0).toLowerCase()}${gate.label.slice(1)}.`);
+      this.addLog('room', gate.ready);
       if (this.phase === 'aftermath') {
-        commit(this.club, this.sc, 'meeting.close');
+        commit(this.club, this.sc, 'meeting.close', this.t);
         this.afterClubEvents(settleClock(this.club), nowMs);
       } else {
         this.club.dayClosesAtMs = this.club.dayMs;
@@ -573,7 +600,7 @@ export class Room {
   }
 
   private setMic(member: Member, state: unknown): void {
-    if (state !== 'off' && state !== 'on' && state !== 'muted') throw new RoomError('bad_request', 'Unknown microphone state.');
+    if (state !== 'off' && state !== 'on' && state !== 'muted') throw new RoomError('bad_request', this.t.errors.unknownMic);
     if (member.mic === state) return;
     member.mic = state;
     if (state === 'off') this.forgetLinks(member.id);
@@ -582,15 +609,15 @@ export class Room {
 
   /** One browser's account of its voice connection to another member. Not saved: it is about this sitting. */
   private setLink(member: Member, to: unknown, state: unknown): void {
-    if (typeof to !== 'string' || to === member.id || !this.members.some((m) => m.id === to)) throw new RoomError('bad_request', 'Unknown member.');
-    if (state !== 'connecting' && state !== 'direct' && state !== 'relay' && state !== 'failed') throw new RoomError('bad_request', 'Unknown connection state.');
+    if (typeof to !== 'string' || to === member.id || !this.members.some((m) => m.id === to)) throw new RoomError('bad_request', this.t.errors.unknownMember);
+    if (state !== 'connecting' && state !== 'direct' && state !== 'relay' && state !== 'failed') throw new RoomError('bad_request', this.t.errors.unknownLink);
     const key = `${member.id}>${to}`;
     if (this.links.get(key) === state) return;
     this.links.set(key, state);
     const pair = [member.id, to].sort().join('+');
     if (state === 'failed' && !this.linkFailures.has(pair)) {
       this.linkFailures.add(pair);
-      this.addLog('room', `Voice could not connect ${member.name} and ${this.members.find((m) => m.id === to)!.name}. Everything else still works for both of them.`);
+      this.addLog('room', this.t.log.voiceFailed(member.name, this.members.find((m) => m.id === to)!.name));
     }
     this.listener?.roomChanged();
   }
@@ -618,10 +645,10 @@ export class Room {
     const bell = this.bell ? { byId: this.bell.byId, secondsLeft: Math.max(0, Math.ceil((this.bell.untilMs - nowMs) / 1000)) } : null;
     const links = this.linkViews();
     if (!WALKABLE.includes(this.phase)) {
-      return { mode: 'all', why: this.phase === 'matchday' || this.phase === 'review' ? 'Match voice: everyone hears everyone.' : 'Everyone hears everyone.', bell: null, links };
+      return { mode: 'all', why: this.phase === 'matchday' || this.phase === 'review' ? this.t.voice.match : this.t.voice.everyone, bell: null, links };
     }
-    if (this.ballot) return { mode: 'all', why: 'A vote is open: the whole room hears it.', bell, links };
-    if (bell) return { mode: 'all', why: `${this.members.find((m) => m.id === bell.byId)?.name ?? 'Someone'} rang the bell: the whole room is listening.`, bell, links };
+    if (this.ballot) return { mode: 'all', why: this.t.voice.voteOpen, bell, links };
+    if (bell) return { mode: 'all', why: this.t.voice.bell(this.members.find((m) => m.id === bell.byId)?.name ?? this.t.voice.someone), bell, links };
     return { mode: 'near', why: '', bell: null, links };
   }
 
@@ -635,7 +662,7 @@ export class Room {
   }
 
   private look(member: Member, evidenceId: unknown): void {
-    if (typeof evidenceId !== 'string') throw new RoomError('bad_request', 'Unknown report.');
+    if (typeof evidenceId !== 'string') throw new RoomError('bad_request', this.t.errors.unknownReport);
     const card = this.cards().find((c) => c.id === evidenceId);
     const visible = card && (member.roles.includes(card.role) || this.shared.some((s) => s.evidenceId === card.id) || this.visiting(member).includes(card));
     if (!visible) return;
@@ -647,11 +674,11 @@ export class Room {
   }
 
   private claimRole(member: Member, role: RoleId): void {
-    if (!ROLE_IDS.includes(role)) throw new RoomError('bad_request', 'Unknown department.');
-    if (this.phase !== 'lobby') throw new RoomError('not_allowed', 'Departments are settled once the meeting opens.');
+    if (!ROLE_IDS.includes(role)) throw new RoomError('bad_request', this.t.errors.unknownDepartment);
+    if (this.phase !== 'lobby') throw new RoomError('not_allowed', this.t.errors.departmentsSettled);
     const holder = this.members.find((m) => m.roles.includes(role));
     if (holder === member) member.roles = member.roles.filter((r) => r !== role);
-    else if (holder) throw new RoomError('not_allowed', `${holder.name} already runs that department.`);
+    else if (holder) throw new RoomError('not_allowed', this.t.errors.departmentTaken(holder.name));
     else member.roles.push(role);
     this.listener?.roomChanged();
     this.listener?.dirty();
@@ -662,7 +689,7 @@ export class Room {
     this.shareOutRoles();
     this.phase = 'meeting';
     this.lastMeetingMs = nowMs;
-    this.addLog('room', `${member.name} opened the meeting. ${this.sc.bid.from} want an answer in ${Math.round(this.sc.bid.deadlineSec / 60)} minutes.`);
+    this.addLog('room', this.t.log.openedMeeting(member.name, this.sc.bid.from, Math.round(this.sc.bid.deadlineSec / 60)));
     this.listener?.roomChanged();
     this.listener?.dirty();
   }
@@ -680,13 +707,13 @@ export class Room {
 
   /** Lodge a private, non-binding view of Saturday's centre-backs and training. It can be changed until the board starts voting. */
   private prefer(member: Member, a: unknown, b: unknown, training: unknown): void {
-    if (this.phase !== 'clubday') throw new RoomError('not_allowed', 'That question is for Thursday.');
+    if (this.phase !== 'clubday') throw new RoomError('not_allowed', this.t.errors.preferOnThursday);
     const cbs = this.sc.centreBacks.filter((id) => this.club.roster.includes(id));
-    const okTraining = training === null || training === 'none' || (typeof training === 'string' && Object.hasOwn(TRAINING, training));
+    const okTraining = training === null || training === 'none' || (typeof training === 'string' && (TRAINING_IDS as string[]).includes(training));
     const unsure = a === null && b === null;
     const okPair = unsure || (typeof a === 'string' && typeof b === 'string' && a !== b && cbs.includes(a) && cbs.includes(b));
-    if (!okTraining || !okPair) throw new RoomError('bad_request', 'Pick two different centre-backs, or say you have no preference.');
-    if (this.decisions.some((d) => d.stage === 'day')) throw new RoomError('not_allowed', 'The board has started voting. Your first view stays as it was.');
+    if (!okTraining || !okPair) throw new RoomError('bad_request', this.t.errors.preferPair);
+    if (this.decisions.some((d) => d.stage === 'day')) throw new RoomError('not_allowed', this.t.errors.preferTooLate);
     this.prefs[member.id] = { pair: unsure ? null : [a as string, b as string], training: training as PreferenceView['training'] };
     this.listener?.roomChanged();
     this.listener?.dirty();
@@ -694,14 +721,14 @@ export class Room {
 
   private share(member: Member, evidenceId: string): void {
     const card = this.cards().find((c) => c.id === evidenceId);
-    if (!card) throw new RoomError('bad_request', 'Unknown report.');
-    if (!member.roles.includes(card.role)) throw new RoomError('not_allowed', 'That report is not on your desk.');
+    if (!card) throw new RoomError('bad_request', this.t.errors.unknownReport);
+    if (!member.roles.includes(card.role)) throw new RoomError('not_allowed', this.t.errors.notYourReport);
     if (this.phase === 'clubday' && !this.prefs[member.id] && this.club.dayMs < PREFERENCE_WAIT_MS) {
-      throw new RoomError('not_allowed', 'Lodge your own view first (or say you have no preference), before the board starts talking.');
+      throw new RoomError('not_allowed', this.t.errors.lodgeFirst);
     }
     if (this.shared.some((s) => s.evidenceId === evidenceId)) return;
     this.shared.push({ evidenceId, byId: member.id });
-    this.addLog('room', `${member.name} put a report on the table: ${card.title}.`);
+    this.addLog('room', this.t.log.shared(member.name, card.title));
     this.listener?.roomChanged();
     this.listener?.dirty();
   }
@@ -727,23 +754,24 @@ export class Room {
   /** Recruitment's matchday job: note a moment worth showing the board at the next meeting. */
   private mark(member: Member): void {
     const rec = this.record;
-    if (this.phase !== 'matchday' || this.match.phase !== 'live' || !rec) throw new RoomError('not_allowed', 'Notes are taken while the match is on.');
-    if (!member.roles.includes('recruitment')) throw new RoomError('not_allowed', 'The notebook is recruitment\'s on matchday.');
+    if (this.phase !== 'matchday' || this.match.phase !== 'live' || !rec) throw new RoomError('not_allowed', this.t.errors.notesDuringMatch);
+    if (!member.roles.includes('recruitment')) throw new RoomError('not_allowed', this.t.errors.notebookIsRecruitments);
     const marks = (rec.marks ??= []);
-    if (marks.length >= Room.NOTES) throw new RoomError('not_allowed', `The notebook holds ${Room.NOTES} moments a match.`);
+    if (marks.length >= Room.NOTES) throw new RoomError('not_allowed', this.t.errors.notebookFull(Room.NOTES));
     if (marks.some((m) => this.match.tick - m.tick < 3 * TICKS_PER_SECOND)) return; // a double click
     const clock = formatClock(this.clockSec());
     marks.push({ tick: this.match.tick, clock, by: member.name });
-    this.addLog('room', `${member.name} noted ${clock} for the next meeting.`);
+    this.addLog('room', this.t.log.noted(member.name, clock));
     this.listener?.roomChanged();
     this.listener?.dirty();
   }
 
   private playClip(member: Member, clipId: string, nowMs: number): void {
-    if (typeof clipId !== 'string') throw new RoomError('bad_request', 'Unknown clip.');
-    if (!['meeting', 'aftermath', 'review', 'clubday', 'monday'].includes(this.phase)) throw new RoomError('not_allowed', 'Clips are for meetings and reviews.');
-    if (this.tv) throw new RoomError('not_allowed', 'A clip is already playing.');
-    if (WALKABLE.includes(this.phase) && member.at !== 'tv') throw new RoomError('not_allowed', 'Clips are played from the TV. Walk over to it.');
+    const no = this.t.errors;
+    if (typeof clipId !== 'string') throw new RoomError('bad_request', no.unknownClip);
+    if (!['meeting', 'aftermath', 'review', 'clubday', 'monday'].includes(this.phase)) throw new RoomError('not_allowed', no.clipsInMeetings);
+    if (this.tv) throw new RoomError('not_allowed', no.clipPlaying);
+    if (WALKABLE.includes(this.phase) && member.at !== 'tv') throw new RoomError('not_allowed', no.clipsAtTv);
     const run = 100_000 + ++this.tvSeq;
     let title: string;
     let frames: MatchFrame[];
@@ -755,21 +783,19 @@ export class Room {
       // A moment recruitment wrote down during the match.
       const r = this.records[Number(noted[1]) - 1];
       const m = r?.marks?.[Number(noted[2])];
-      if (!r || !m) throw new RoomError('bad_request', 'Unknown clip.');
-      if (r.engine !== ENGINE_VERSION) throw new RoomError('not_allowed', 'That match was played under an older version of the match engine. It can no longer be replayed.');
+      if (!r || !m) throw new RoomError('bad_request', no.unknownClip);
+      if (r.engine !== ENGINE_VERSION) throw new RoomError('not_allowed', no.oldEngineNote);
       const def = this.defOf(r);
       frames = replayFrames(def, r.instructions, Math.max(1, m.tick - 160), m.tick + 60, run);
       cues = r.incidents.filter((x) => x.duel && x.tick >= m.tick - 160 && x.tick <= m.tick + 60).map((x) => ({ tick: x.tick, ...x.duel! }));
       match = toStatic(def);
-      title = `${m.clock}: noted by ${m.by}`;
+      title = this.t.clips.noted(m.clock, m.by);
     } else if (incident) {
       // A moment from one of this week's matches: play the match back around it. Anyone may show it.
       const r = this.records[Number(incident[1]) - 1];
       const inc = r?.incidents[Number(incident[2])];
-      if (!r || !inc) throw new RoomError('bad_request', 'Unknown clip.');
-      if (r.engine !== ENGINE_VERSION) {
-        throw new RoomError('not_allowed', 'That match was played under an older version of the match engine. Its numbers are kept, but it can no longer be replayed.');
-      }
+      if (!r || !inc) throw new RoomError('bad_request', no.unknownClip);
+      if (r.engine !== ENGINE_VERSION) throw new RoomError('not_allowed', no.oldEngineMatch);
       const def = this.defOf(r);
       // A goal needs a longer run-up than a duel: how the scorer got there is the argument.
       const lead = inc.rank >= 5 ? 180 : 100;
@@ -777,23 +803,23 @@ export class Room {
       // Everything the pitch said during those seconds, said again at the same moments.
       cues = r.incidents.filter((x) => x.duel && x.tick >= inc.tick - lead && x.tick <= inc.tick + 100).map((x) => ({ tick: x.tick, ...x.duel! }));
       match = toStatic(def);
-      title = `${inc.clock}: ${inc.text}`;
+      title = this.t.clips.incident(inc.clock, inc.text);
     } else {
       const clip = this.world.insights.clips.find((c) => c.id === clipId);
-      if (!clip) throw new RoomError('bad_request', 'Unknown clip.');
+      if (!clip) throw new RoomError('bad_request', no.unknownClip);
       const card = this.world.evidence.find((c) => c.clipId === clipId);
       const onTable = card && this.shared.some((x) => x.evidenceId === card.id);
       if (!card || (!member.roles.includes(card.role) && !onTable)) {
-        throw new RoomError('not_allowed', 'Only the analyst can play that clip until it is on the table.');
+        throw new RoomError('not_allowed', no.analystOnly);
       }
       frames = clip.frames.map((f) => ({ ...f, run, phase: 'live' as const }));
       match = clip.match ?? this.world.insights.clipStatic;
       title = clip.title;
     }
-    if (!frames.length) throw new RoomError('bad_request', 'That clip is empty.');
+    if (!frames.length) throw new RoomError('bad_request', no.emptyClip);
     this.tv = { title, byId: member.id, startedAtMs: nowMs, sent: 0, run, frames, match, cues };
     if (!this.clipsShown.includes(title)) this.clipsShown.push(title);
-    this.addLog('room', `${member.name} played a clip for the board: ${title}`);
+    this.addLog('room', this.t.log.playedClip(member.name, title));
     this.listener?.matchChanged(match, frames[0]!);
     this.listener?.roomChanged();
   }
@@ -802,7 +828,7 @@ export class Room {
   private nextDay(member: Member, nowMs: number): void {
     if (this.phase === 'clubday' || this.phase === 'monday') return; // a second click is harmless
     if (this.phase === 'review' && this.fixture === 2) return this.enterMonday(member);
-    if (this.phase !== 'review' || this.fixture !== 1) throw new RoomError('not_allowed', 'The next club day comes after the first match.');
+    if (this.phase !== 'review' || this.fixture !== 1) throw new RoomError('not_allowed', this.t.errors.nextDayAfterMatch);
     const sc = this.sc;
     const r = this.records[0]!;
     this.tv = null;
@@ -842,16 +868,16 @@ export class Room {
       wageRoomK: sc.club.wageBudgetK - wageBill(this.club, sc),
       starter: duels(r.xi[slot]!),
       kid: { ...duels(sc.successorId), played: r.xi.includes(sc.successorId) },
-      result: `${sc.club.shortName} ${r.score.home}–${r.score.away} ${sc.opponent.shortName}`,
+      result: this.scoreOf(r.score, 1, true),
       behindTried: r.stats.away.throughAttempts,
       behindReached: r.stats.away.throughCompleted,
       incident: top ? { clipId: `incident:1:${r.incidents.indexOf(top)}`, clock: top.clock, text: top.text } : null,
-      promiseTerms: promise ? `${promise.terms} ${promise.detail}` : null,
+      promise: promise ? { terms: promise.terms, voted: promise.detail } : null,
       captainAtClub: this.club.roster.includes(sc.captainId),
       leadOpen: this.club.lead === 'available',
-    });
+    }, this.t);
     this.clipsShown = [];
-    this.addLog('room', `${member.name} moved the board on to Thursday. The team sheet for ${sc.fixtureTwo.opponent.name} is due in ${Math.round(sc.fixtureTwo.daySec / 60)} minutes.`);
+    this.addLog('room', this.t.log.movedToThursday(member.name, sc.fixtureTwo.opponent.name, Math.round(sc.fixtureTwo.daySec / 60)));
     this.listener?.matchChanged(this.matchStatic(), this.frame());
     this.listener?.roomChanged();
     this.listener?.dirty();
@@ -859,12 +885,12 @@ export class Room {
 
   /** How this member would like to take the match. The match is shown the way most of those present picked. */
   private setWatch(member: Member, mode: WatchMode): void {
-    if (!WATCH_MODES.includes(mode)) throw new RoomError('bad_request', 'Pick one of the three ways to take the match.');
-    if (this.phase !== 'matchday') throw new RoomError('not_allowed', 'That is chosen on matchday.');
+    if (!WATCH_MODES.includes(mode)) throw new RoomError('bad_request', this.t.errors.watchModes);
+    if (this.phase !== 'matchday') throw new RoomError('not_allowed', this.t.errors.watchOnMatchday);
     const before = this.watchMode();
     this.watching.set(member.id, mode);
     const after = this.watchMode();
-    if (after !== before) this.addLog('match', `The board is taking this match ${WATCH_SAID[after]}.`);
+    if (after !== before) this.addLog('match', this.t.log.watching[after]);
     this.listener?.roomChanged();
   }
 
@@ -884,11 +910,11 @@ export class Room {
   }
 
   private kickOff(member: Member, nowMs: number): void {
-    if (this.phase !== 'matchday') throw new RoomError('not_allowed', 'The match comes after the meeting.');
+    if (this.phase !== 'matchday') throw new RoomError('not_allowed', this.t.errors.matchAfterMeeting);
     if (!kickOff(this.match)) return; // already under way: a repeat is harmless
     this.lastAdvanceMs = nowMs;
     this.carryMs = 0;
-    this.addLog('match', `${member.name} started the match.`);
+    this.addLog('match', this.t.log.startedMatch(member.name));
     this.emitFrame();
     this.listener?.roomChanged();
     this.listener?.dirty();
@@ -904,7 +930,8 @@ export class Room {
     const race = r.stats.races[i] ?? { passes: 0, lost: 0 };
     const promise = this.promiseView();
     const d = this.decisions.find((x) => x.actionId === 'promise.make' && x.passed && !x.voided);
-    const mine = r.incidents.filter((inc) => inc.text.includes(kid.name)).sort((a, b) => b.rank - a.rank)[0];
+    // His moments: the ones he was in. A match saved before that was recorded is searched for his name instead.
+    const mine = r.incidents.filter((inc) => (inc.players ? i >= 0 && inc.players.includes(i) : inc.text.includes(kid.name))).sort((a, b) => b.rank - a.rank)[0];
     this.tv = null;
     this.ballot = null;
     this.shared = [];
@@ -913,17 +940,17 @@ export class Room {
     this.club.loan = 'offered';
     this.mondayEvidence = buildMondayEvidence(sc, {
       promise: this.club.promise === 'kept' ? 'kept' : this.club.promise === 'broken' ? 'broken' : 'none',
-      promiseMade: d && promise ? `The board promised him this match by ${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length}, proposed by ${d.proposer}.` : '',
+      promiseVote: d && promise ? this.carried(d) : null,
       playedSaturday: i >= 0,
-      duels: `contested ${h.won + h.lost} header${h.won + h.lost === 1 ? '' : 's'} and won ${h.won}; ${behindLine(race)}`,
+      duels: { headersWon: h.won, headersLost: h.lost, racesFaced: race.passes, racesLost: race.lost },
       centreBacksLeft: sc.centreBacks.filter((id) => this.club.roster.includes(id) && id !== kid.id).length,
       cashK: this.club.cashK,
       incident: mine && r.engine === ENGINE_VERSION ? { clipId: `incident:2:${r.incidents.indexOf(mine)}`, clock: mine.clock, text: mine.text } : null,
       loanFeeK: this.loanFeeK(),
       notes: (r.marks ?? []).map((m) => m.clock),
-    });
+    }, this.t);
     this.clipsShown = [];
-    this.addLog('room', `${member.name} moved the board on to Monday. ${sc.loan.from} want ${kid.name} on loan.`);
+    this.addLog('room', this.t.log.movedToMonday(member.name, sc.loan.from, kid.name));
     this.listener?.roomChanged();
     this.listener?.dirty();
   }
@@ -933,7 +960,7 @@ export class Room {
   private loanFeeK(): number {
     const sc = this.sc;
     const saw = this.records[1]?.xi.includes(sc.promise.playerId) ?? false;
-    return saw ? sc.loan.feeK : (sc.loan.unseenFeeK ?? Math.round(sc.loan.feeK * 0.4));
+    return saw ? sc.loan.feeK : unseenLoanFeeK(sc);
   }
 
   private finishWeek(loaned: boolean): void {
@@ -944,44 +971,39 @@ export class Room {
     if (loaned) {
       c.roster = c.roster.filter((id) => id !== kid.id);
       c.cashK += this.loanFeeK();
-      c.ledger.push({ label: `${kid.name} loaned to ${sc.loan.from}`, amountK: this.loanFeeK() });
+      c.ledger.push({ label: this.t.club.ledger.loaned(kid.name, sc.loan.from), amountK: this.loanFeeK() });
     }
     const from = sc.loan.from;
+    const word = this.t.week.lastWord;
     if (c.promise === 'broken') {
       c.playerStanding = loaned ? 'away-strained' : 'unsettled';
-      c.playerLastWord = loaned
-        ? `${kid.name} left for ${from} the same afternoon. He shook hands and did not look back.`
-        : `${kid.name} stays. He will see out the season, and has told his agent not to open talks on a new contract.`;
+      c.playerLastWord = loaned ? word.brokenLoaned(kid.name, from) : word.brokenStayed(kid.name);
     } else if (c.promise === 'kept') {
       c.playerStanding = loaned ? 'away' : 'committed';
-      c.playerLastWord = loaned
-        ? `${kid.name} went to ${from} as asked. After starting on Saturday, he wanted to know what he had done wrong.`
-        : `${kid.name} stays, and has asked for extra sessions with the defence coach.`;
+      c.playerLastWord = loaned ? word.keptLoaned(kid.name, from) : word.keptStayed(kid.name);
     } else {
       c.playerStanding = loaned ? 'away' : 'settled';
-      c.playerLastWord = loaned
-        ? `${kid.name} went to ${from} to play. He thanked the board for telling him straight.`
-        : `${kid.name} stays as cover. He still does not know where he stands.`;
+      c.playerLastWord = loaned ? word.noneLoaned(kid.name, from) : word.noneStayed(kid.name);
     }
     this.supporters(loaned ? 'loaned' : 'stayed');
     this.phase = 'done';
     this.addLog('room', c.playerLastWord);
-    this.addLog('room', 'The week is over and saved.');
+    this.addLog('room', this.t.log.weekOver);
   }
 
   /** Watch the same passage again with the same eleven. The club's decisions stand. */
   private replay(member: Member): void {
-    if (this.phase !== 'review' && this.phase !== 'matchday') throw new RoomError('not_allowed', 'There is no match to replay yet.');
+    if (this.phase !== 'review' && this.phase !== 'matchday') throw new RoomError('not_allowed', this.t.errors.nothingToReplay);
     this.tv = null;
     this.startPassage();
-    this.addLog('match', `${member.name} set the passage up again.`);
+    this.addLog('match', this.t.log.setUpAgain(member.name));
     this.listener?.roomChanged();
     this.listener?.dirty();
   }
 
   /** Point at a spot on the pitch. Routine, individual, and never stored. */
   private ping(member: Member, x: number, y: number, nowMs: number): void {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RoomError('bad_request', 'Bad pitch position.');
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RoomError('bad_request', this.t.errors.badPitchSpot);
     if (nowMs - member.lastPingMs < PING_MIN_INTERVAL_MS) return; // too fast: drop quietly
     member.lastPingMs = nowMs;
     const clampTo = (v: number, max: number) => Math.round(Math.min(max, Math.max(0, v)) * 10) / 10;
@@ -993,80 +1015,73 @@ export class Room {
   /** The exact wording of a decision, as the ballot will show it. */
   private wording(actionId: ActionId): { label: string; terms: string } | null {
     const sc = this.sc;
+    const w = this.t.wording;
     if (Object.hasOwn(ACTIONS, actionId)) {
-      const a = ACTIONS[actionId as TacticId];
+      const a = w.tactic[actionId as TacticId];
       return { label: a.label, terms: a.terms };
     }
     const cap = playerById(sc, sc.captainId);
+    const kid = playerById(sc, sc.promise.playerId);
+    const vice = playerById(sc, sc.viceCaptainId);
     const bill = wageBill(this.club, sc);
     switch (actionId) {
       case 'bid.accept':
         return {
-          label: `Sell ${cap.name} to ${sc.bid.from}`,
-          terms: `${money(sc.bid.feeK)} now. Funds ${money(this.club.cashK + sc.bid.feeK)}, wages ${money(bill - (cap.wageK ?? 0))} a week. ${playerById(sc, sc.viceCaptainId).name} is captain. Cannot be undone.`,
+          label: w.sell.label(cap.name, sc.bid.from),
+          terms: w.sell.terms({ feeK: sc.bid.feeK, fundsK: this.club.cashK + sc.bid.feeK, wagesK: bill - (cap.wageK ?? 0), newCaptain: vice.name }),
         };
       case 'firm.sign':
         return {
-          label: `Sign ${sc.firm.player.name} from ${sc.firm.from}`,
-          terms: `${money(sc.firm.feeK)}, ${money(sc.firm.wageK)} a week. ${sc.firm.clause} Funds ${money(this.club.cashK - sc.firm.feeK)}; wages ${money(bill + sc.firm.wageK)} of ${money(sc.club.wageBudgetK)}.`,
+          label: w.signFirm.label(sc.firm.player.name, sc.firm.from),
+          terms: w.signFirm.terms({ feeK: sc.firm.feeK, wageK: sc.firm.wageK, clause: sc.firm.clause, fundsK: this.club.cashK - sc.firm.feeK, wagesK: bill + sc.firm.wageK, budgetK: sc.club.wageBudgetK }),
         };
       case 'lead.sign':
         return {
-          label: `Sign ${sc.lead.player.name} from ${sc.lead.from}`,
-          terms: `${money(sc.lead.feeK)}, ${money(sc.lead.wageK)} a week. Funds ${money(this.club.cashK - sc.lead.feeK)}; wages ${money(bill + sc.lead.wageK)} of ${money(sc.club.wageBudgetK)}.`,
+          label: w.signLead.label(sc.lead.player.name, sc.lead.from),
+          terms: w.signLead.terms({ feeK: sc.lead.feeK, wageK: sc.lead.wageK, fundsK: this.club.cashK - sc.lead.feeK, wagesK: bill + sc.lead.wageK, budgetK: sc.club.wageBudgetK }),
         };
-      case 'promise.make': {
-        const kid = playerById(sc, sc.promise.playerId);
+      case 'promise.make':
+        return { label: w.promise.label(kid.name), terms: w.promise.terms(kid.name, sc.fixtureTwo.opponent.name) };
+      case 'day.close':
         return {
-          label: `Promise ${kid.name} a start`,
-          terms: `${kid.name} starts on Saturday against ${sc.fixtureTwo.opponent.name}, whatever else is decided. Not tonight.`,
+          label: w.teamSheet.label,
+          terms: w.teamSheet.terms({ opponent: sc.fixtureTwo.opponent.name, promised: this.promiseView() ? kid.name : null, kept: this.xi.includes(kid.id) }),
         };
-      }
-      case 'day.close': {
-        const promise = this.promiseView();
-        const keeps = this.xi.includes(sc.promise.playerId);
+      case 'loan.accept':
         return {
-          label: 'Hand in the team sheet',
-          terms: `This eleven plays ${sc.fixtureTwo.opponent.name}.${promise ? ` ${playerById(sc, sc.promise.playerId).name} is ${keeps ? 'in it: the promise is kept' : 'NOT in it: this breaks the promise'}.` : ''}`,
+          label: w.loan.label(kid.name, sc.loan.from),
+          terms: w.loan.terms({ to: sc.loan.from, until: sc.loan.until, feeK: this.loanFeeK(), fundsK: this.club.cashK + this.loanFeeK() }),
         };
-      }
-      case 'loan.accept': {
-        const kid = playerById(sc, sc.promise.playerId);
-        return {
-          label: `Loan ${kid.name} to ${sc.loan.from}`,
-          terms: `To ${sc.loan.from} until ${sc.loan.until} for ${money(this.loanFeeK())}, wages covered. Funds ${money(this.club.cashK + this.loanFeeK())}. Ends the week.`,
-        };
-      }
       case 'week.close':
-        return {
-          label: `Turn ${sc.loan.from} down`,
-          terms: `${playerById(sc, sc.promise.playerId).name} stays. Ends the week.`,
-        };
+        return { label: w.turnDown.label(sc.loan.from), terms: w.turnDown.terms(kid.name) };
       case 'meeting.close':
         return this.phase === 'aftermath'
-          ? { label: 'End the meeting and go to the match', terms: 'Open offers are left behind.' }
-          : {
-              label: 'Call the deadline now',
-              terms: `Stops the clock. Open offers lapse; ${sc.lead.from} then answer on ${sc.lead.player.name}.`,
-            };
+          ? { label: w.endMeeting.label, terms: w.endMeeting.terms }
+          : { label: w.callDeadline.label, terms: w.callDeadline.terms(sc.lead.from, sc.lead.player.name) };
       default:
         break;
     }
     if (actionId.startsWith('train:')) {
-      const t = TRAINING[actionId.slice(6) as TrainingId];
-      return t ? { label: t.label, terms: t.terms } : null;
+      const id = actionId.slice(6) as TrainingId;
+      return TRAINING_IDS.includes(id) ? { label: w.training[id].label, terms: w.training[id].terms } : null;
     }
     const swap = this.parseSwap(actionId);
     if (swap) {
       const inP = playerById(sc, swap.inId);
       const outP = playerById(sc, swap.outId);
-      const promise = this.promiseView();
       const after = this.xi.map((id) => (id === swap.outId ? swap.inId : id));
-      const parts = [`${inP.name} starts; ${outP.name} is on the bench.`];
-      parts.push(`${this.physioLine(swap.inId)} ${this.physioLine(swap.outId)}`);
-      if (swap.outId === sc.captainId) parts.push(`${playerById(sc, sc.viceCaptainId).name} is captain.`);
-      if (promise) parts.push(`This ${after.includes(sc.promise.playerId) ? 'keeps' : 'does not keep'} the promise to ${playerById(sc, sc.promise.playerId).name}.`);
-      return { label: `Start ${inP.name} instead of ${outP.name}`, terms: parts.join(' ') };
+      return {
+        label: w.swap.label(inP.name, outP.name),
+        terms: w.swap.terms({
+          playerIn: inP.name,
+          playerOut: outP.name,
+          physioIn: this.physioLine(swap.inId),
+          physioOut: this.physioLine(swap.outId),
+          newCaptain: swap.outId === sc.captainId ? vice.name : null,
+          promised: this.promiseView() ? kid.name : null,
+          kept: after.includes(kid.id),
+        }),
+      };
     }
     return null;
   }
@@ -1097,8 +1112,8 @@ export class Room {
     return {
       lineHeight: this.match.teamLine.home,
       buildup: this.match.teamBuildup.home,
-      title: this.fixture === 1 ? 'Getting out from the back' : 'Our shape',
-      options: this.matchPlans().map((id) => ({ label: ACTIONS[id].label, terms: ACTIONS[id].terms, active: this.inForce(id) })),
+      title: this.fixture === 1 ? this.t.tactics.gettingOut : this.t.tactics.ourShape,
+      options: this.matchPlans().map((id) => ({ label: this.t.wording.tactic[id].label, terms: this.t.wording.tactic[id].terms, active: this.inForce(id) })),
       decidedBy,
     };
   }
@@ -1120,9 +1135,10 @@ export class Room {
 
   /** Why this cannot be proposed right now, or '' if it can. */
   private whyNot(actionId: ActionId): string {
-    if (!this.actionsNow().includes(actionId)) return 'Not something the board can decide at this point.';
+    const why = this.t.whyNot;
+    if (!this.actionsNow().includes(actionId)) return why.notNow;
     if (Object.hasOwn(ACTIONS, actionId)) {
-      if (this.match.phase !== 'live') return this.match.phase === 'pre' ? 'Tactical votes open at kick-off.' : 'The match is over.';
+      if (this.match.phase !== 'live') return this.match.phase === 'pre' ? why.beforeKickOff : why.matchOver;
       return '';
     }
     if (actionId === 'loan.accept' || actionId === 'week.close') return '';
@@ -1130,29 +1146,27 @@ export class Room {
       const waiting = this.prefsPending();
       if (waiting.length) {
         const sec = Math.ceil((PREFERENCE_WAIT_MS - this.club.dayMs) / 1000);
-        return `Own views first (${waiting.map((m) => m.name).join(', ')}): ${sec}s at most.`;
+        return why.ownViewsFirst(waiting.map((m) => m.name), sec);
       }
     }
     if (actionId === 'day.close') return '';
-    if (actionId.startsWith('train:')) return this.club.training === actionId.slice(6) ? 'That is already this week\'s focus.' : '';
+    if (actionId.startsWith('train:')) return this.club.training === actionId.slice(6) ? why.alreadyFocus : '';
     if (actionId.startsWith('select:')) return '';
-    return blocker(this.club, this.sc, actionId);
+    return blocker(this.club, this.sc, actionId, this.t);
   }
 
   private propose(member: Member, actionId: ActionId, nowMs: number): void {
     const wording = typeof actionId === 'string' ? this.wording(actionId) : null;
-    if (!wording) throw new RoomError('bad_request', 'Unknown proposal.');
+    if (!wording) throw new RoomError('bad_request', this.t.errors.unknownProposal);
     const why = this.whyNot(actionId);
     if (why) throw new RoomError('not_allowed', why);
     if (WALKABLE.includes(this.phase) && member.at !== 'table' && member.at !== 'tv') {
-      throw new RoomError('not_allowed', 'Proposals are made at the meeting table or in front of the TV. Walk over, and ring the bell if the others are elsewhere.');
+      throw new RoomError('not_allowed', this.t.errors.proposeAtTable);
     }
-    if (this.ballot) throw new RoomError('not_allowed', 'Another vote is already open.');
+    if (this.ballot) throw new RoomError('not_allowed', this.t.errors.voteAlreadyOpen);
     const eligible = this.members.filter((m) => m.connected).map((m) => m.id);
     if (!eligible.includes(member.id)) eligible.push(member.id);
-    if (eligible.length < MIN_VOTERS) {
-      throw new RoomError('not_allowed', 'A vote needs at least two board members online.');
-    }
+    if (eligible.length < MIN_VOTERS) throw new RoomError('not_allowed', this.t.errors.needTwo);
     this.ballot = openBallot({
       id: `${this.code}-${this.run}-${++this.ballotSeq}`,
       actionId,
@@ -1163,26 +1177,27 @@ export class Room {
       nowMs,
       durationMs: this.phase === 'matchday' ? BALLOT_DURATION_MS : MEETING_BALLOT_DURATION_MS,
       clockSec: this.clockSec(),
-      sway: sway(actionId),
+      sway: sway(actionId, this.t),
     });
-    this.addLog('vote', `${member.name} proposed: ${wording.label}.`);
+    this.addLog('vote', this.t.log.proposed(member.name, wording.label));
     this.settleBallot(nowMs);
     this.listener?.roomChanged();
   }
 
   private vote(member: Member, ballotId: string, choice: VoteChoice): void {
-    if (choice !== 'yes' && choice !== 'no') throw new RoomError('bad_request', 'Vote yes or no.');
+    const no = this.t.errors;
+    if (choice !== 'yes' && choice !== 'no') throw new RoomError('bad_request', no.yesOrNo);
     const b = this.ballot;
     if (!b || b.id !== ballotId) {
       // A late or repeated vote for a ballot that has already been settled.
       if (this.lastBallot?.id === ballotId && this.lastBallot.votes[member.id] === choice) return;
-      throw new RoomError('not_allowed', 'That vote has already closed.');
+      throw new RoomError('not_allowed', no.voteClosed);
     }
     const result = castVote(b, member.id, choice);
     if (result === 'duplicate') return;
-    if (result === 'not_eligible') throw new RoomError('not_allowed', 'This vote opened before you were in the room.');
-    if (result === 'already_voted') throw new RoomError('not_allowed', 'Your vote is already recorded.');
-    if (result === 'closed') throw new RoomError('not_allowed', 'That vote has already closed.');
+    if (result === 'not_eligible') throw new RoomError('not_allowed', no.notEligible);
+    if (result === 'already_voted') throw new RoomError('not_allowed', no.alreadyVoted);
+    if (result === 'closed') throw new RoomError('not_allowed', no.voteClosed);
     this.settleBallot(this.lastActiveMs);
     this.listener?.roomChanged();
   }
@@ -1194,7 +1209,8 @@ export class Room {
     this.ballot = null;
     this.lastBallot = b;
     const { yes, no } = tally(b);
-    const nameOf = (id: string) => this.members.find((m) => m.id === id)?.name ?? 'Unknown';
+    const log = this.t.log;
+    const nameOf = (id: string) => this.members.find((m) => m.id === id)?.name ?? log.unknownMember;
     const stage: Stage =
       this.phase === 'clubday' ? 'day' : this.phase === 'monday' ? 'monday' : this.phase === 'matchday' ? (this.fixture === 1 ? 'match1' : 'match2') : 'meeting';
     const decision: Decision = {
@@ -1209,45 +1225,44 @@ export class Room {
     };
 
     if (b.status !== 'passed') {
-      const why = b.reason === 'expired' ? 'Vote expired' : `Not approved ${yes}–${no}`;
-      this.addLog('vote', `${why}: ${b.label}. Nothing changes.`);
+      this.addLog('vote', b.reason === 'expired' ? log.voteExpired(b.label) : log.notApproved(yes, no, b.label));
     } else if (Object.hasOwn(ACTIONS, b.actionId)) {
       const action = ACTIONS[b.actionId as TacticId];
       const tick = this.match.tick;
       if (applyInstruction(this.def, this.match, { id: b.id, ...action.instruction })) {
         this.record?.instructions.push({ tick, instruction: { id: b.id, ...action.instruction } });
         this.instruction = this.planView({ ballotId: b.id, label: b.label, proposerName: decision.proposer, yes, no, clockSec: this.clockSec() });
-        this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}. Instruction sent to the players.`);
+        this.addLog('tactic', log.approvedInstruction(yes, no, b.label));
       }
     } else if (b.actionId === 'loan.accept' || b.actionId === 'week.close') {
-      this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+      this.addLog('tactic', log.approved(yes, no, b.label));
       this.finishWeek(b.actionId === 'loan.accept');
     } else if (b.actionId === 'day.close') {
-      this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+      this.addLog('tactic', log.approved(yes, no, b.label));
       this.club.dayClosesAtMs = this.club.dayMs;
     } else if (b.actionId.startsWith('train:')) {
       this.club.training = b.actionId.slice(6) as TrainingId;
-      this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+      this.addLog('tactic', log.approved(yes, no, b.label));
     } else if (b.actionId.startsWith('select:')) {
       const swap = this.parseSwap(b.actionId);
       if (swap && this.xi.includes(swap.outId) && !this.xi.includes(swap.inId)) {
         this.xi = this.xi.map((id) => (id === swap.outId ? swap.inId : id));
         this.captainId = this.xi.includes(this.sc.captainId) ? this.sc.captainId : this.sc.viceCaptainId;
         delete this.xiNotes[swap.outId];
-        this.xiNotes[swap.inId] = `Picked ahead of ${playerById(this.sc, swap.outId).name} by a ${yes}–${no} vote, proposed by ${decision.proposer}.`;
-        this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+        this.xiNotes[swap.inId] = this.t.club.notes.pickedAhead({ out: playerById(this.sc, swap.outId).name, yes, no, proposer: decision.proposer });
+        this.addLog('tactic', log.approved(yes, no, b.label));
       } else {
         decision.voided = true;
-        this.addLog('vote', `Approved ${yes}–${no}, but the eleven had already changed: ${b.label}.`);
+        this.addLog('vote', log.approvedElevenChanged(yes, no, b.label));
       }
     } else {
       // Check again at the moment of commitment: the offer may have lapsed while the board voted.
-      const result = commit(this.club, this.sc, b.actionId);
+      const result = commit(this.club, this.sc, b.actionId, this.t);
       if (result.ok) {
-        this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+        this.addLog('tactic', log.approved(yes, no, b.label));
         if (b.actionId === 'bid.accept') {
           const cap = playerById(this.sc, this.sc.captainId);
-          this.addLog('room', `${cap.name}, on his way out: "Eleven years. Tell the lads I will be in the away end on Saturday."`);
+          this.addLog('room', log.captainLeaves(cap.name));
           this.supporters('sold');
         } else if (b.actionId === 'firm.sign') this.supporters('firm');
         else if (b.actionId === 'lead.sign') this.supporters('lead');
@@ -1255,7 +1270,7 @@ export class Room {
       } else {
         decision.voided = true;
         b.reason = 'expired';
-        this.addLog('vote', `Approved ${yes}–${no}, but it could not be done: ${b.label}. ${result.reason}`);
+        this.addLog('vote', log.approvedNotDone(yes, no, b.label, result.reason));
       }
     }
     if (stage === 'day' && decision.passed && (b.actionId.startsWith('select:') || b.actionId.startsWith('train:') || b.actionId === 'day.close')) {
@@ -1264,7 +1279,7 @@ export class Room {
       decision.seen = {
         table: this.shared.flatMap((s) => {
           const card = all.find((c) => c.id === s.evidenceId);
-          return card ? [`${card.title} (${ROLES[card.role].title.toLowerCase()}, from ${nameOf(s.byId)})`] : [];
+          return card ? [this.t.review.tableItem(card.title, card.role, nameOf(s.byId))] : [];
         }),
         clips: [...this.clipsShown],
       };
@@ -1283,17 +1298,13 @@ export class Room {
         const cap = playerById(sc, sc.captainId);
         this.addLog(
           'room',
-          this.club.bid === 'accepted'
-            ? `The deadline has passed. ${cap.name} is a ${sc.bid.from} player.`
-            : `The deadline has passed. ${sc.bid.from} withdrew their offer; ${cap.name} stays.`,
+          this.club.bid === 'accepted' ? this.t.log.deadlineSold(cap.name, sc.bid.from) : this.t.log.deadlineKept(cap.name, sc.bid.from),
         );
-        if (this.club.firm === 'expired') this.addLog('room', `${sc.firm.player.name} signed for another club.`);
+        if (this.club.firm === 'expired') this.addLog('room', this.t.log.firmGone(sc.firm.player.name));
       } else if (e === 'leadNews') {
         this.addLog(
           'room',
-          this.club.lead === 'available'
-            ? `${sc.lead.from} will sell ${sc.lead.player.name} for ${money(sc.lead.feeK)}. The board has until the end of the meeting.`
-            : `${sc.lead.from} have decided to keep ${sc.lead.player.name}.`,
+          this.club.lead === 'available' ? this.t.log.leadAvailable(sc.lead.from, sc.lead.player.name, sc.lead.feeK) : this.t.log.leadKept(sc.lead.from, sc.lead.player.name),
         );
       } else if (e === 'closed') {
         if (this.club.bid === 'accepted' && this.club.firm !== 'signed' && this.club.lead !== 'signed') this.supporters('nobody');
@@ -1314,15 +1325,15 @@ export class Room {
 
   /** Build the eleven from the transfer decisions and set the first match up. */
   private enterMatchday(): void {
-    const next = lineup(this.club, this.sc);
+    const next = lineup(this.club, this.sc, this.t);
     this.xi = next.xi;
     this.captainId = next.captainId;
     this.xiNotes = next.notes;
     this.fixture = 1;
     this.tv = null;
     this.startPassage();
-    const changes = Object.entries(next.notes).map(([id, note]) => `${playerById(this.sc, id).name}: ${note}`);
-    this.addLog('match', changes.length ? `The eleven is set. ${changes.join(' ')}` : 'The eleven is unchanged.');
+    const changes = Object.entries(next.notes).map(([id, note]) => ({ name: playerById(this.sc, id).name, note }));
+    this.addLog('match', changes.length ? this.t.log.elevenSet(changes) : this.t.log.elevenUnchanged);
   }
 
   /** Hand in the team sheet: settle the promise, apply the week's training and legs, and set Saturday up. */
@@ -1332,17 +1343,15 @@ export class Room {
     if (this.club.promise === 'made') {
       const kept = this.xi.includes(kid.id);
       this.club.promise = kept ? 'kept' : 'broken';
-      this.club.promiseResponse = kept
-        ? `${kid.name} was told he starts. He thanked the board and asked who he is marking.`
-        : `${kid.name} was left out after being promised this match. He said nothing in front of the group, then asked the academy coach whether he should believe the next thing he is told.`;
-      this.addLog('room', `Promise ${kept ? 'kept' : 'broken'}. ${this.club.promiseResponse}`);
+      this.club.promiseResponse = kept ? this.t.promise.kept(kid.name) : this.t.promise.broken(kid.name);
+      this.addLog('room', kept ? this.t.log.promiseKept(this.club.promiseResponse) : this.t.log.promiseBroken(this.club.promiseResponse));
       this.supporters(kept ? 'kept' : 'broken');
     }
     const all = [...this.dayEvidence, ...this.world.evidence];
     const seen = {
       table: this.shared.flatMap((x) => {
         const card = all.find((c) => c.id === x.evidenceId);
-        return card ? [`${card.title} (${ROLES[card.role].title.toLowerCase()}, from ${this.members.find((m) => m.id === x.byId)?.name ?? 'someone'})`] : [];
+        return card ? [this.t.review.tableItem(card.title, card.role, this.members.find((m) => m.id === x.byId)?.name ?? this.t.log.someone)] : [];
       }),
       clips: [...this.clipsShown],
     };
@@ -1352,8 +1361,7 @@ export class Room {
     if (this.club.lead === 'available') this.club.lead = 'expired'; // the team sheet is in: that deal is gone
     this.startPassage();
     this.records[1]!.seen = seen;
-    const t = this.club.training;
-    this.addLog('match', `The team sheet is in. ${t ? `Training focus: ${TRAINING[t].label.toLowerCase()}.` : 'No training focus was chosen.'}`);
+    this.addLog('match', this.t.log.teamSheetIn(this.club.training));
   }
 
   /** Saturday's legs after this week's training. */
@@ -1413,11 +1421,11 @@ export class Room {
     const played = this.records[0]?.xi.includes(id) ?? false;
     const fresh = this.freshness[id] ?? 1;
     const pct = Math.round((1 - fresh) * 100);
-    const recovering = this.club.training === 'recovery' && pct >= 2 ? ' Recovery gives most of it back.' : '';
-    if (!played) return `${p.name}: fresh.`;
-    if (pct >= 4) return `${p.name} (${p.age}): ${pct}% off his pace.${recovering}`;
-    if (pct >= 1) return `${p.name}: ${pct}% off his pace.`;
-    return `${p.name}: fine.`;
+    const say = this.t.physio;
+    if (!played) return say.fresh(p.name);
+    if (pct >= 4) return say.tired({ player: p.name, age: p.age, percent: pct, recovering: this.club.training === 'recovery' });
+    if (pct >= 1) return say.offPace(p.name, pct);
+    return say.fine(p.name);
   }
 
   private physio(): string[] {
@@ -1427,17 +1435,17 @@ export class Room {
     const others = Object.entries(this.freshness)
       .filter(([id, f]) => !cbs.includes(id) && f <= 0.97)
       .map(([id]) => id);
-    const general = `Slow legs show when a man has to turn and chase. Only a recovery week gives pace back.`;
-    return [...[...cbs, ...others].map((id) => this.physioLine(id)), general];
+    return [...[...cbs, ...others].map((id) => this.physioLine(id)), this.t.physio.general];
   }
 
   private promiseView(): { terms: string; status: 'due' | 'kept' | 'broken'; detail: string } | null {
     if (this.club.promise === 'none') return null;
     const sc = this.sc;
     const d = this.decisions.find((x) => x.actionId === 'promise.make' && x.passed && !x.voided);
-    const made = d ? `Voted ${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length}, proposed by ${d.proposer}.` : '';
+    const vote = d ? this.carried(d) : null;
+    const made = vote ? this.t.promise.voted(vote.yes, vote.no, vote.proposer) : '';
     return {
-      terms: `${playerById(sc, sc.promise.playerId).name} was promised a start against ${sc.fixtureTwo.opponent.name}.`,
+      terms: this.t.promise.terms(playerById(sc, sc.promise.playerId).name, sc.fixtureTwo.opponent.name),
       status: this.club.promise === 'made' ? 'due' : this.club.promise === 'kept' ? 'kept' : 'broken',
       detail: this.club.promise === 'made' ? made : this.club.promiseResponse,
     };
@@ -1592,7 +1600,7 @@ export class Room {
         if (e.type === 'goal') (rec.goals ??= []).push({ tick: e.tick, text: this.goalStory(rec, e.team, e.scorer, e.tick) });
         if (e.type === 'goal') {
           const team = e.team === 'home' ? this.def.home : this.def.away;
-          this.addLog('goal', `Goal for ${team.name}: ${playerDef(this.def, e.scorer).name}. ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
+          this.addLog('goal', this.t.log.goal(team.name, playerDef(this.def, e.scorer).name, this.liveScore(true)));
           this.callout({ kind: 'goal', team: e.team, player: e.scorer, run: this.run, tick: e.tick });
           changed = true;
         } else if (e.type === 'shotEnd' && e.outcome !== 'goal') {
@@ -1621,13 +1629,18 @@ export class Room {
       rec.distances = this.match.players.slice(0, 11).map((p) => Math.round(p.dist));
       this.phase = 'review';
       const fullTime = this.clockSec() >= 90 * 60;
-      this.addLog('match', `${fullTime ? 'Full time:' : 'The passage has ended'} ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
-      const scoreline = `${this.def.home.name} ${rec.score.home}, ${this.def.away.name} ${rec.score.away}`;
-      this.supporters(rec.score.home > rec.score.away ? 'won' : rec.score.home < rec.score.away ? 'lost' : 'drew', scoreline);
+      this.addLog('match', fullTime ? this.t.log.fullTime(this.liveScore(true)) : this.t.log.passageEnded(this.liveScore(true)));
+      this.supporters(rec.score.home > rec.score.away ? 'won' : rec.score.home < rec.score.away ? 'lost' : 'drew', this.liveScore(false));
       this.listener?.dirty();
       changed = true;
     }
     if (changed) this.listener?.roomChanged();
+  }
+
+  /** The score of the match on the pitch, between the two sides as they are named there (in full, or by their three letters). */
+  private liveScore(short: boolean): Score {
+    const { home, away } = this.def;
+    return { home: short ? home.shortName : home.name, homeGoals: this.match.score.home, away: short ? away.shortName : away.name, awayGoals: this.match.score.away };
   }
 
   /** The referee's decisions: say them over the pitch, and put cards and penalties in the minutes. */
@@ -1636,25 +1649,27 @@ export class Room {
     const side = (i: number): TeamId => (i < 11 ? 'home' : 'away');
     const club = (t: TeamId) => (t === 'home' ? this.def.home : this.def.away);
     const call = (team: TeamId, player: number, text: string, good: boolean) => this.callout({ kind: 'ref', team, player, run: this.run, tick: e.tick, text, good });
+    const ref = this.t.referee;
+    const clock = () => formatClock(matchClock(this.def, e.tick));
     if (e.type === 'corner') {
       this.lastSetPiece = { tick: e.tick, team: e.team, kind: 'corner' };
-      call(e.team, -1, `Corner to ${club(e.team).shortName}`, e.team === 'home');
+      call(e.team, -1, ref.corner(club(e.team).shortName), e.team === 'home');
     } else if (e.type === 'setPiece') {
       this.lastSetPiece = { tick: e.tick, team: e.team, kind: e.kind };
       this.lastBeatTick = e.tick;
     } else if (e.type === 'offside') {
-      call(side(e.player), e.player, `Offside: ${name(e.player)}`, e.player >= 11);
+      call(side(e.player), e.player, ref.offside(name(e.player)), e.player >= 11);
     } else if (e.type === 'foul') {
       const to = side(e.on);
       if (e.penalty) {
         this.lastBeatTick = e.tick;
-        call(to, e.on, `Penalty to ${club(to).shortName}!`, to === 'home');
-        this.addLog('match', `${formatClock(matchClock(this.def, e.tick))} Penalty to ${club(to).name}: ${name(e.by)} fouled ${name(e.on)} in the area.${e.card ? ` ${name(e.by)} was booked.` : ''}`);
+        call(to, e.on, ref.penalty(club(to).shortName), to === 'home');
+        this.addLog('match', this.t.log.penalty({ clock: clock(), club: club(to).name, by: name(e.by), on: name(e.on), booked: !!e.card }));
       } else if (e.card) {
-        call(to, e.by, `Yellow card: ${name(e.by)}`, to === 'home');
-        this.addLog('match', `${formatClock(matchClock(this.def, e.tick))} ${name(e.by)} (${club(side(e.by)).shortName}) was booked for a foul on ${name(e.on)}.`);
+        call(to, e.by, ref.yellow(name(e.by)), to === 'home');
+        this.addLog('match', this.t.log.booked({ clock: clock(), by: name(e.by), club: club(side(e.by)).shortName, on: name(e.on) }));
       } else {
-        call(to, e.on, `Free kick to ${club(to).shortName}`, to === 'home');
+        call(to, e.on, ref.freeKick(club(to).shortName), to === 'home');
       }
     }
   }
@@ -1676,30 +1691,20 @@ export class Room {
   private goalStory(rec: FixtureRecord, team: TeamId, scorer: number, tick: number): string {
     const name = playerDef(this.def, scorer).name;
     const ours = team === 'home';
-    let source = this.lastShot && tick - this.lastShot.tick < 120 ? this.lastShot.source : 'other';
+    let source = (this.lastShot && tick - this.lastShot.tick < 120 ? this.lastShot.source : 'other') as GoalSource;
     // A corner, a free kick near goal or a penalty in the last few seconds is the story, whatever the finish was.
     const set = this.lastSetPiece;
     if (set && set.team === team && tick - set.tick < 20 * TICKS_PER_SECOND) source = set.kind;
-    const how: Record<string, string> = {
-      corner: 'from a corner',
-      freeKick: 'from a free kick',
-      penalty: 'penalty',
-      behind: 'ball in behind',
-      press: ours ? 'won the ball high' : 'won the ball in our half',
-      cross: 'header from a cross',
-      long: 'from distance',
-      other: 'open play',
-    };
     // The thing that went against us in the ten seconds before one of theirs, if anything was captioned:
     // the ball lost in our half, a runner in behind, a header lost. A duel we won is not what led to a goal.
     const lead = ours ? undefined : [...rec.incidents].reverse().find((i) => i.rank >= 3 && i.rank < 5 && tick - i.tick <= 200 && tick - i.tick >= 0);
     // If what led to it was the ball being won high, that is the story, whatever else the move contained.
     if (lead?.press && !ours && source !== 'cross' && !(source in { corner: 1, freeKick: 1, penalty: 1 })) source = 'press';
     const m = this.match;
-    const doing = rec.fixture === 1 ? (m.teamBuildup.home === 'long' ? 'going long' : m.teamBuildup.home === 'short' ? 'playing short' : '') : m.teamLine.home === 'deep' ? 'in a block' : 'pushed up';
+    const doing: Doing | null = rec.fixture === 1 ? (m.teamBuildup.home === 'long' ? 'long' : m.teamBuildup.home === 'short' ? 'short' : null) : m.teamLine.home === 'deep' ? 'block' : 'pushedUp';
     const short = team === 'home' ? this.def.home.shortName : this.def.away.shortName;
     // When the caption already says how the ball was won, it is not said twice.
-    return [`${formatClock(matchClock(this.def, tick))} ${name} (${short})`, lead?.press ? '' : how[source], lead ? lead.text.replace(/\.$/, '') : '', doing ? `we were ${doing}` : ''].filter(Boolean).join(' · ');
+    return this.t.match.goalStory({ clock: formatClock(matchClock(this.def, tick)), scorer: name, club: short, ours, source: lead?.press ? null : source, lead: lead ? lead.text : null, doing });
   }
 
   /**
@@ -1726,8 +1731,9 @@ export class Room {
         count.beaten++;
         const [who, him] = [playerDef(this.def, carrier).name, playerDef(this.def, i).name];
         const clock = formatClock(matchClock(this.def, m.tick));
-        if (rec.incidents.length < 80) rec.incidents.push({ tick: m.tick, clock, text: `${who} ran at ${him} with the ball and went past him.`, rank: 4, duel: { who: i, text: `${who} goes past ${him}`, good: false } });
-        this.callout({ kind: 'duel', team: 'home', player: i, run: this.run, tick: m.tick, text: `${who} goes past ${him}`, good: false });
+        const caption = this.t.captions.goesPast(who, him);
+        if (rec.incidents.length < 80) rec.incidents.push({ tick: m.tick, clock, text: this.t.incidents.wentPast(who, him), rank: 4, duel: { who: i, text: caption, good: false }, players: [carrier, i] });
+        this.callout({ kind: 'duel', team: 'home', player: i, run: this.run, tick: m.tick, text: caption, good: false });
         this.lastBeatTick = m.tick;
         noted = true;
       }
@@ -1742,69 +1748,84 @@ export class Room {
     const ourCb = (i: number) => i < 11 && this.sc.centreBacks.includes(rec.xi[i] ?? '');
     const upFront = (i: number) => i < 11 && this.def.home.players[i]?.line === 'fwd';
     const pending = rec.stats.pending;
+    const say = this.t.incidents;
+    const cap = this.t.captions;
     let text = '';
     let rank = 0;
     let press = false;
+    /** Who was in it, by place in the two elevens. */
+    let players: number[] = [];
     /** A short on-pitch caption for a duel, and whether it went our way. */
     let duel: { who: number; text: string; good: boolean } | null = null;
     if (e.type === 'goal') {
-      text = `${name(e.scorer)} scored for ${e.team === 'home' ? this.def.home.name : this.def.away.name}.`;
+      text = say.scored(name(e.scorer), e.team === 'home' ? this.def.home.name : this.def.away.name);
       rank = e.team === 'home' ? 5 : 6;
+      players = [e.scorer];
     } else if (e.type === 'foul' && e.penalty) {
-      text = `Penalty to ${e.on < 11 ? this.def.home.name : this.def.away.name}: ${name(e.by)} fouled ${name(e.on)} in the area.`;
+      text = say.penalty(e.on < 11 ? this.def.home.name : this.def.away.name, name(e.by), name(e.on));
       rank = 5;
-      if (ourCb(e.by)) duel = { who: e.by, text: `${name(e.by)} gives away a penalty`, good: false };
+      players = [e.by, e.on];
+      if (ourCb(e.by)) duel = { who: e.by, text: cap.givesAwayPenalty(name(e.by)), good: false };
     } else if (e.type === 'foul' && ourCb(e.by)) {
-      text = `${name(e.by)} fouled ${name(e.on)}${e.card ? ' and was booked' : ''}.`;
+      text = say.fouled(name(e.by), name(e.on), !!e.card);
       rank = e.card ? 3 : 2;
+      players = [e.by, e.on];
     } else if (e.type === 'received' && e.through && e.by >= 11 && pending && pending.tick < 0) {
       // The ball was played into his side of the defence. Whose mistake it was is for the board to judge from the replay.
-      text = `${name(e.by)} got in behind on ${name(pending.defender)}'s side.`;
+      text = say.gotBehind(name(e.by), name(pending.defender));
       rank = 4;
-      duel = { who: pending.defender, text: `${name(e.by)} gets in behind on ${name(pending.defender)}'s side`, good: false };
+      players = [e.by, pending.defender];
+      duel = { who: pending.defender, text: cap.getsBehind(name(e.by), name(pending.defender)), good: false };
     } else if (e.type === 'turnover' && pending && pending.tick < 0 && pending.team === 'away' && e.by === pending.defender) {
-      text = `${name(e.by)} won the race to a ball in behind.`;
+      text = say.wonRace(name(e.by));
       rank = 2;
-      duel = { who: e.by, text: `${name(e.by)} wins the race`, good: true };
+      players = [e.by];
+      duel = { who: e.by, text: cap.winsRace(name(e.by)), good: true };
     } else if (e.type === 'turnover' && e.to === 'away' && e.high) {
       // Lost in our own half while getting out: the thing Tuesday's vote is about.
       const ours = e.from >= 0 && e.from < 11;
       text = !ours
-        ? `${this.def.away.name} won the ball in our half.`
+        ? say.wonInOurHalf(this.def.away.name)
         : e.via === 'interception'
-          ? `${name(e.by)} cut out ${name(e.from)}'s pass in our half.`
+          ? say.cutOut(name(e.by), name(e.from))
           : e.via === 'tackle'
-            ? `${name(e.by)} took the ball off ${name(e.from)} in our half.`
-            : `${name(e.by)} picked up a loose ball from ${name(e.from)} in our half.`;
+            ? say.tackledInOurHalf(name(e.by), name(e.from))
+            : say.looseInOurHalf(name(e.by), name(e.from));
       rank = 3;
       press = true;
-      duel = { who: ours ? e.from : e.by, text: ours ? `${name(e.from)} loses it to ${name(e.by)}` : `${name(e.by)} wins it high`, good: false };
+      players = ours ? [e.by, e.from] : [];
+      duel = { who: ours ? e.from : e.by, text: ours ? cap.losesItTo(name(e.from), name(e.by)) : cap.winsItHigh(name(e.by)), good: false };
     } else if (e.type === 'turnover' && e.to === 'home' && e.via === 'tackle' && ourCb(e.by) && e.from >= 11) {
       // One of ours stood up to a man running at him.
-      text = `${name(e.by)} took the ball off ${name(e.from)}.`;
+      text = say.tackled(name(e.by), name(e.from));
       rank = 2;
-      duel = { who: e.by, text: `${name(e.by)} stops ${name(e.from)}`, good: true };
+      players = [e.by, e.from];
+      duel = { who: e.by, text: cap.stops(name(e.by), name(e.from)), good: true };
       (((rec.takeOns ??= {})[e.by] ??= { beaten: 0, stopped: 0 })).stopped++;
       delete this.takeOn[e.by];
     } else if (e.type === 'aerial' && ourCb(e.lost)) {
-      text = `${name(e.lost)} lost a header to ${name(e.won)}.`;
+      text = say.lostHeader(name(e.lost), name(e.won));
       rank = 3;
-      duel = { who: e.lost, text: `${name(e.lost)} loses the header`, good: false };
+      players = [e.lost, e.won];
+      duel = { who: e.lost, text: cap.losesHeader(name(e.lost)), good: false };
     } else if (e.type === 'aerial' && ourCb(e.won)) {
-      text = `${name(e.won)} won a header against ${name(e.lost)}.`;
+      text = say.wonHeader(name(e.won), name(e.lost));
       rank = 2;
-      duel = { who: e.won, text: `${name(e.won)} wins the header`, good: true };
+      players = [e.won, e.lost];
+      duel = { who: e.won, text: cap.winsHeader(name(e.won)), good: true };
     } else if (e.type === 'aerial' && upFront(e.won)) {
       // The other half of going long: somebody has to win it when it comes down.
-      text = `${name(e.won)} won a header up front against ${name(e.lost)}.`;
+      text = say.wonHeaderUpFront(name(e.won), name(e.lost));
       rank = 1;
-      duel = { who: e.won, text: `${name(e.won)} wins it in the air`, good: true };
+      players = [e.won, e.lost];
+      duel = { who: e.won, text: cap.winsInAir(name(e.won)), good: true };
     } else if (e.type === 'aerial' && upFront(e.lost)) {
-      text = `${name(e.lost)} lost a header up front to ${name(e.won)}.`;
+      text = say.lostHeaderUpFront(name(e.lost), name(e.won));
       rank = 1;
-      duel = { who: e.lost, text: `${name(e.lost)} loses it in the air`, good: false };
+      players = [e.lost, e.won];
+      duel = { who: e.lost, text: cap.losesInAir(name(e.lost)), good: false };
     }
-    if (text && rec.incidents.length < 80) rec.incidents.push({ tick: e.tick, clock, text, rank, ...(duel ? { duel } : {}), ...(press ? { press: true as const } : {}) });
+    if (text && rec.incidents.length < 80) rec.incidents.push({ tick: e.tick, clock, text, rank, ...(duel ? { duel } : {}), ...(press ? { press: true as const } : {}), players });
     if (duel) this.callout({ kind: 'duel', team: 'home', player: duel.who, run: this.run, tick: e.tick, text: duel.text, good: duel.good });
   }
 
@@ -1814,21 +1835,21 @@ export class Room {
     const sc = this.sc;
     const lines: string[] = [];
     const passed = this.decisions.filter((d) => d.passed && !d.voided && !Object.hasOwn(ACTIONS, d.actionId) && !['meeting.close', 'day.close'].includes(d.actionId));
-    const tally = (d: Decision) => `${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length}`;
     const [tue, sat] = this.records;
-    const say = (stage: Stage) => passed.filter((d) => d.stage === stage).map((d) => `${d.label} (${tally(d)}, proposed by ${d.proposer})`);
-    const meeting = say('meeting');
-    lines.push(meeting.length ? `In the meeting the board voted to: ${meeting.join('; ')}.` : 'In the meeting the board changed nothing.');
-    if (tue) lines.push(`Tuesday: ${sc.club.name} ${tue.score.home}–${tue.score.away} ${sc.opponent.name}.`);
-    const day = say('day');
-    lines.push(day.length ? `On Thursday it voted to: ${day.join('; ')}.` : 'On Thursday it changed nothing.');
-    if (sat) lines.push(`Saturday: ${sc.club.name} ${sat.score.home}–${sat.score.away} ${sc.fixtureTwo.opponent.name}.`);
+    const week = this.t.week;
+    const votes = (stage: Stage) => passed.filter((d) => d.stage === stage).map((d) => this.carried(d));
+    const meeting = votes('meeting');
+    lines.push(meeting.length ? week.meeting(meeting) : week.meetingNothing);
+    if (tue) lines.push(week.tuesday(this.scoreOf(tue.score, 1)));
+    const day = votes('day');
+    lines.push(day.length ? week.thursday(day) : week.thursdayNothing);
+    if (sat) lines.push(week.saturday(this.scoreOf(sat.score, 2)));
     const promise = this.promiseView();
-    if (promise) lines.push(`${promise.terms} It was ${promise.status}.`);
-    const monday = say('monday');
-    if (monday.length) lines.push(`On Monday it voted to: ${monday.join('; ')}.`);
+    if (promise) lines.push(week.promise(promise.terms, promise.status));
+    const monday = votes('monday');
+    if (monday.length) lines.push(week.monday(monday));
     lines.push(this.club.playerLastWord);
-    lines.push(`The club ends the week with ${money(this.club.cashK)} in the bank and a wage bill of ${money(wageBill(this.club, sc))} a week.`);
+    lines.push(week.ends(this.club.cashK, wageBill(this.club, sc)));
     return lines;
   }
 
@@ -1838,7 +1859,7 @@ export class Room {
     const cbs = sc.centreBacks.filter((id) => this.club.roster.includes(id));
     const pairs: PreferencesView['pairs'] = [];
     for (let i = 0; i < cbs.length; i++) {
-      for (let j = i + 1; j < cbs.length; j++) pairs.push({ a: cbs[i]!, b: cbs[j]!, label: `${playerById(sc, cbs[i]!).name} + ${playerById(sc, cbs[j]!).name}` });
+      for (let j = i + 1; j < cbs.length; j++) pairs.push({ a: cbs[i]!, b: cbs[j]!, label: this.t.day.pair(playerById(sc, cbs[i]!).name, playerById(sc, cbs[j]!).name) });
     }
     return {
       mine: this.prefs[memberId] ?? null,
@@ -1855,29 +1876,21 @@ export class Room {
     const rec = this.records[1];
     if (!rec || !Object.keys(this.prefs).length) return [];
     const played = sc.centreBacks.filter((id) => rec.xi.includes(id));
-    const names = (ids: string[]) => ids.map((id) => playerById(sc, id).name).join(' + ');
-    const focus: Record<TrainingId, string> = { recovery: 'recovery', restDefence: 'rest defence', buildup: 'playing out' };
-    const trained = rec.training ? focus[rec.training] : 'no focus';
+    const names = (ids: string[]) => ids.map((id) => playerById(sc, id).name);
     const dayVotes = this.decisions.filter((d) => d.stage === 'day' && d.passed && !d.voided && (d.actionId.startsWith('select:') || d.actionId.startsWith('train:')));
     const lines = this.members
       .filter((m) => this.prefs[m.id])
       .map((m) => {
         const p = this.prefs[m.id]!;
         // "No preference" is an answer in its own right, not a view the board then went against.
-        if (!p.pair && p.training === null) return `${m.name}: no preference.`;
+        if (!p.pair && p.training === null) return this.t.review.noPreference(m.name);
         const samePair = !!p.pair && [...p.pair].sort().join() === [...played].sort().join();
         const sameTraining = p.training !== null && (p.training === 'none' ? !rec.training : p.training === rec.training);
-        const wanted = `${p.pair ? names(p.pair) : 'no preference on the pair'}${p.training === null ? '' : p.training === 'none' ? ', no training focus' : `, ${focus[p.training]}`}`;
         const votedForChange = dayVotes.some((d) => d.votes.some((v) => v.name === m.name && v.choice === 'yes'));
-        const outcome =
-          samePair && (sameTraining || p.training === null)
-            ? 'The board did that.'
-            : votedForChange
-              ? 'The board did something else, with their vote: the talk moved them.'
-              : 'The board did something else, without their vote.';
-        return `${m.name} wanted ${wanted}. ${outcome}`;
+        const outcome = samePair && (sameTraining || p.training === null) ? 'did' : votedForChange ? 'movedWithVote' : 'withoutVote';
+        return this.t.review.wanted({ member: m.name, pair: p.pair ? names(p.pair) : null, training: p.training, outcome });
       });
-    return [...lines, `Played: ${names(played)}, ${trained}.`];
+    return [...lines, this.t.review.played(names(played), rec.training)];
   }
 
   /**
@@ -1890,10 +1903,11 @@ export class Room {
     if (!last?.seen) return [];
     const r = this.records[0];
     const lines: string[] = [];
-    if (r?.finished) lines.push(`Tuesday: ${this.sc.club.shortName} ${r.score.home}–${r.score.away} ${this.sc.opponent.shortName}.`);
-    lines.push(last.seen.table.length ? `On the table: ${last.seen.table.join('; ')}.` : 'Nothing on the table.');
-    lines.push(last.seen.clips.length ? `On the TV: ${last.seen.clips.join('; ')}.` : 'Nothing shown on the TV.');
-    if (Object.keys(this.freshness).length) lines.push('The physio on tired legs.');
+    const say = this.t.review;
+    if (r?.finished) lines.push(say.informedTuesday(this.scoreOf(r.score, 1, true)));
+    lines.push(last.seen.table.length ? say.onTable(last.seen.table) : say.nothingOnTable);
+    lines.push(last.seen.clips.length ? say.onTv(last.seen.clips) : say.nothingOnTv);
+    if (Object.keys(this.freshness).length) lines.push(say.physio);
     return lines;
   }
 
@@ -1917,7 +1931,7 @@ export class Room {
         }).length;
         return { name: m.name, waitedSec: Math.round(u.waitMs / 1000), lookedOwn: u.looks.length - others, lookedOthers: others };
       }),
-      results: this.records.filter((r) => r?.finished).map((r) => `${r.fixture === 1 ? 'Tuesday' : 'Saturday'} ${sc.club.shortName} ${r.score.home}–${r.score.away} ${(r.fixture === 1 ? sc.opponent : sc.fixtureTwo.opponent).shortName}`),
+      results: this.records.filter((r) => r?.finished).map((r) => this.t.match.result(r.fixture, this.scoreOf(r.score, r.fixture, true))),
     };
   }
 
@@ -1981,7 +1995,7 @@ export class Room {
   }
 
   matchStatic(): MatchStatic {
-    return { ...toStatic(this.def), banner: banner(this.sc, this.club) };
+    return { ...toStatic(this.def), banner: banner(this.sc, this.club, this.t) };
   }
 
   /** Our results so far this week, for the table. */
@@ -1990,9 +2004,9 @@ export class Room {
   }
 
   /** The supporters' trust says something, and it goes in the minutes in their words. */
-  private supporters(ev: TrustEvent, detail = ''): void {
-    const r = react(this.club, this.sc, ev, detail);
-    this.addLog('room', `${this.sc.standing.supporters}, supporters' trust: "${r.text}"`);
+  private supporters(ev: TrustEvent, score?: Score): void {
+    const r = react(this.club, this.sc, ev, this.t, score);
+    this.addLog('room', this.t.standing.quoted(this.sc.standing.supporters, r.text));
   }
 
   /** What the TV should show a browser that has just connected. */
@@ -2010,25 +2024,19 @@ export class Room {
     const cap = playerById(sc, sc.captainId);
     const toDeadline = c.deadlinePassed ? null : Math.max(0, Math.ceil((c.deadlineAtMs - c.meetingMs) / 1000));
     const toClose = c.closed ? null : Math.max(0, Math.ceil((c.closesAtMs - c.meetingMs) / 1000));
-    const bidText = { open: 'Offer open', accepted: `Sold for ${money(sc.bid.feeK)}`, expired: 'Withdrawn at the deadline' }[c.bid];
-    const firmText = { open: 'Until the deadline', signed: 'Signed', expired: 'Signed for another club' }[c.firm];
-    const leadText = {
-      unknown: c.deadlinePassed ? 'Waiting for their answer' : 'Answer after the deadline',
-      available: 'They will sell',
-      gone: 'They are keeping him',
-      signed: 'Signed',
-      expired: 'We ran out of time',
-    }[c.lead];
+    const say = this.t.deals;
+    const bidText = c.bid === 'open' ? say.bid.open : c.bid === 'accepted' ? say.bid.accepted(sc.bid.feeK) : say.bid.expired;
+    const leadText = c.lead === 'unknown' ? (c.deadlinePassed ? say.leadStatus.waiting : say.leadStatus.afterDeadline) : say.leadStatus[c.lead];
     if (this.phase === 'monday' || this.phase === 'done') {
       const kid = playerById(sc, sc.promise.playerId);
       const status = c.loan === 'accepted' ? 'done' : c.loan === 'declined' ? 'gone' : 'open';
       return [
         {
           id: 'loan',
-          title: `Loan ${kid.name} to ${sc.loan.from}`,
-          lines: [`${money(this.loanFeeK())}, wages covered`, `Until ${sc.loan.until}`],
+          title: say.loan.title(kid.name, sc.loan.from),
+          lines: say.loan.lines({ feeK: this.loanFeeK(), until: sc.loan.until }),
           status,
-          statusText: c.loan === 'accepted' ? 'Gone on loan' : c.loan === 'declined' ? 'Turned down' : 'They want an answer today',
+          statusText: c.loan === 'accepted' ? say.loan.status.accepted : c.loan === 'declined' ? say.loan.status.declined : say.loan.status.open,
           secondsLeft: null,
         },
       ];
@@ -2036,24 +2044,24 @@ export class Room {
     return [
       {
         id: 'bid',
-        title: `Sell ${cap.name}, ${cap.age}`,
-        lines: [`${money(sc.bid.feeK)} from ${sc.bid.from}`, `Frees ${money(cap.wageK ?? 0)} a week`],
+        title: say.bid.title(cap.name, cap.age),
+        lines: say.bid.lines({ feeK: sc.bid.feeK, from: sc.bid.from, wageK: cap.wageK ?? 0 }),
         status: c.bid === 'open' ? 'open' : c.bid === 'accepted' ? 'done' : 'gone',
         statusText: bidText,
         secondsLeft: c.bid === 'open' ? toDeadline : null,
       },
       {
         id: 'firm',
-        title: `${sc.firm.player.name}, ${sc.firm.player.age}`,
-        lines: [`${money(sc.firm.feeK)}`, `${money(sc.firm.wageK)} a week`],
+        title: say.target.title(sc.firm.player.name, sc.firm.player.age),
+        lines: say.target.lines({ feeK: sc.firm.feeK, wageK: sc.firm.wageK }),
         status: c.firm === 'open' ? 'open' : c.firm === 'signed' ? 'done' : 'gone',
-        statusText: firmText,
+        statusText: say.firmStatus[c.firm],
         secondsLeft: c.firm === 'open' ? toDeadline : null,
       },
       {
         id: 'lead',
-        title: `${sc.lead.player.name}, ${sc.lead.player.age}`,
-        lines: [`${money(sc.lead.feeK)}`, `${money(sc.lead.wageK)} a week`],
+        title: say.target.title(sc.lead.player.name, sc.lead.player.age),
+        lines: say.target.lines({ feeK: sc.lead.feeK, wageK: sc.lead.wageK }),
         status: c.lead === 'available' ? 'open' : c.lead === 'signed' ? 'done' : c.lead === 'unknown' ? 'unknown' : 'gone',
         statusText: leadText,
         secondsLeft: c.lead === 'available' ? toClose : null,
@@ -2064,9 +2072,8 @@ export class Room {
   private lineupView(): LineupSlot[] {
     const sc = this.sc;
     const before = this.phase === 'lobby' || this.phase === 'meeting' || this.phase === 'aftermath';
-    const now = before ? lineup(this.club, sc) : { xi: this.xi, captainId: this.captainId, notes: this.xiNotes };
-    const names = ['Goalkeeper', 'Right-back', 'Centre-back', 'Centre-back', 'Left-back'];
-    return names.map((position, slot) => {
+    const now = before ? lineup(this.club, sc, this.t) : { xi: this.xi, captainId: this.captainId, notes: this.xiNotes };
+    return this.t.club.positions.map((position, slot) => {
       const p = playerById(sc, now.xi[slot]!);
       return { position, number: p.number, name: p.name, captain: p.id === now.captainId, note: now.notes[p.id] ?? '' };
     });
@@ -2076,7 +2083,7 @@ export class Room {
     if (this.phase !== 'clubday') return [];
     return this.benchIds().map((id) => {
       const p = playerById(this.sc, id);
-      return { position: 'Centre-back, on the bench', number: p.number, name: p.name, captain: false, note: '' };
+      return { position: this.t.club.onBench, number: p.number, name: p.name, captain: false, note: '' };
     });
   }
 
@@ -2088,8 +2095,7 @@ export class Room {
     const st = rec.stats;
     const cap = playerById(sc, sc.captainId);
     const slot = sc.xi.indexOf(sc.captainId);
-    const count = (d: Decision) => `${d.votes.filter((v) => v.choice === 'yes').length}–${d.votes.filter((v) => v.choice === 'no').length}`;
-    const by = (d: Decision) => `${count(d)}, ${d.proposer}`;
+    const say = this.t.review;
     const passed = (stage: Stage) => this.decisions.filter((d) => d.stage === stage && d.passed && !d.voided);
     const made = (id: ActionId) => this.decisions.find((d) => d.actionId === id && d.passed && !d.voided);
     const kidName = playerById(sc, sc.promise.playerId).name;
@@ -2101,24 +2107,30 @@ export class Room {
       const signed = made('lead.sign') ?? made('firm.sign');
       const starter = playerById(sc, rec.xi[slot]!);
       if (sold) {
-        decided.push(`Sold ${cap.name} (${by(sold)}).`);
-        decided.push(signed ? `Signed ${starter.name} (${by(signed)}).` : `Signed nobody: ${starter.name} played.`);
+        const v = this.carried(sold);
+        decided.push(say.sold(cap.name, v.yes, v.no, v.proposer));
+        const s = signed ? this.carried(signed) : null;
+        decided.push(s ? say.signed(starter.name, s.yes, s.no, s.proposer) : say.signedNobody(starter.name));
       } else {
         const refused = this.decisions.find((d) => d.actionId === 'bid.accept' && !d.passed);
-        decided.push(refused ? `Kept ${cap.name}: the sale was voted down ${count(refused)}.` : `Kept ${cap.name}: no vote on the offer.`);
+        const v = refused ? this.carried(refused) : null;
+        decided.push(v ? say.keptVotedDown(cap.name, v.yes, v.no) : say.keptNoVote(cap.name));
       }
       const promise = made('promise.make');
-      if (promise) decided.push(`Promised ${kidName} Saturday (${by(promise)}).`);
+      if (promise) {
+        const v = this.carried(promise);
+        decided.push(say.promised(kidName, v.yes, v.no, v.proposer));
+      }
     } else {
       const swaps = passed('day').filter((d) => d.actionId.startsWith('select:'));
-      if (swaps.length) for (const d of swaps) decided.push(`${d.label} (${by(d)}).`);
-      else decided.push('Same back four as Tuesday.');
+      if (swaps.length) for (const d of swaps) decided.push(say.carried(this.carried(d)));
+      else decided.push(say.sameBackFour);
       const train = passed('day').filter((d) => d.actionId.startsWith('train:')).at(-1);
-      decided.push(train ? `${train.label} (${by(train)}).` : 'No training focus.');
+      decided.push(train ? say.carried(this.carried(train)) : say.noTraining);
       const promise = this.promiseView();
-      if (promise && promise.status !== 'due') decided.push(`Promise to ${kidName}: ${promise.status}.`);
+      if (promise && promise.status !== 'due') decided.push(promise.status === 'kept' ? say.promiseKept(kidName) : say.promiseBroken(kidName));
     }
-    for (const d of passed(rec.fixture === 1 ? 'match1' : 'match2')) decided.push(`${d.when}: ${d.label} (${by(d)}).`);
+    for (const d of passed(rec.fixture === 1 ? 'match1' : 'match2')) decided.push(say.carriedLive(d.when, this.carried(d)));
 
     // What then happened: how each goal came, then what the live vote did either side of itself.
     // It explains the chain of play. It never says what a different vote would have done.
@@ -2132,18 +2144,24 @@ export class Room {
       const t = rec.takeOns?.[i] ?? { beaten: 0, stopped: 0 };
       backs.push({
         name: playerById(sc, id).name,
-        headers: `${h.won} of ${h.won + h.lost}`,
-        behind: `${race.lost} of ${race.passes}`,
-        duels: `${t.stopped} / ${t.beaten}`,
+        headers: say.headers(h.won, h.won + h.lost),
+        behind: say.behind(race.lost, race.passes),
+        duels: say.duels(t.stopped, t.beaten),
       });
     });
     const shape = rec.instructions.find((x) => x.instruction.type === 'lineHeight');
     if (rec.fixture === 2 && shape) {
       // What the change of shape did to the two things it is supposed to change, either side of it.
       const count = (ticks: number[] | undefined, after: boolean) => (ticks ?? []).filter((t) => (after ? t > shape.tick : t <= shape.tick)).length;
-      const what = shape.instruction.type === 'lineHeight' && shape.instruction.value === 'deep' ? 'the block' : 'pushing up';
       happened.push(
-        `Runners in behind us: ${count(rec.behindTicks, false)} before ${what} at ${formatClock(matchClock(def, shape.tick))}, ${count(rec.behindTicks, true)} after. Our entries to their third: ${count(rec.entryTicks, false)} before, ${count(rec.entryTicks, true)} after.`,
+        say.shapeChange({
+          to: shape.instruction.type === 'lineHeight' && shape.instruction.value === 'deep' ? 'deep' : 'high',
+          clock: formatClock(matchClock(def, shape.tick)),
+          behindBefore: count(rec.behindTicks, false),
+          behindAfter: count(rec.behindTicks, true),
+          entriesBefore: count(rec.entryTicks, false),
+          entriesAfter: count(rec.entryTicks, true),
+        }),
       );
     }
     if (rec.fixture === 1 && st.away.highRegains !== undefined) {
@@ -2153,16 +2171,19 @@ export class Room {
       const change = rec.instructions.find((x) => x.instruction.type === 'buildup');
       const lost = rec.incidents.filter((i) => i.press);
       const after = change ? lost.filter((i) => i.tick > change.tick).length : 0;
-      const plan = (b: string) => (b === 'long' ? 'going long' : b === 'short' ? 'playing short' : 'mixing it');
-      const how = change
-        ? `${lost.length - after} before ${plan(this.match.teamBuildup.home)} at ${formatClock(matchClock(def, change.tick))}, ${after} after`
-        : `${n} (${plan(this.match.teamBuildup.home)} throughout)`;
-      happened.push(`Ball lost in our half: ${how}. Their shots straight from it: ${shots}.`);
+      happened.push(
+        say.ballLost({
+          plan: this.match.teamBuildup.home,
+          total: n,
+          change: change ? { before: lost.length - after, after, clock: formatClock(matchClock(def, change.tick)) } : null,
+          shots,
+        }),
+      );
     }
 
     const n = (v: number) => String(v);
     return {
-      headline: `${def.home.name} ${rec.score.home}–${rec.score.away} ${def.away.name}`,
+      headline: say.headline({ home: def.home.name, homeGoals: rec.score.home, away: def.away.name, awayGoals: rec.score.away }),
       decided,
       happened,
       backs,
@@ -2170,17 +2191,17 @@ export class Room {
       informed: rec.fixture === 2 ? this.informed() : [],
       incidents: this.topIncidents(rec).map((inc) => ({ clipId: `incident:${rec.fixture}:${rec.incidents.indexOf(inc)}`, clock: inc.clock, text: inc.text })),
       numbers: [
-        { label: 'What the chances were worth (goals)', ours: st.home.xg.toFixed(2), theirs: st.away.xg.toFixed(2) },
-        { label: 'Shots', ours: n(st.home.shots), theirs: n(st.away.shots) },
-        { label: 'Entries into the final third', ours: n(st.home.thirdEntries), theirs: n(st.away.thirdEntries) },
-        { label: 'Balls in behind tried / reached', ours: `${st.home.throughAttempts} / ${st.home.throughCompleted}`, theirs: `${st.away.throughAttempts} / ${st.away.throughCompleted}` },
-        { label: 'Headers won', ours: n(st.home.headersWon), theirs: n(st.away.headersWon) },
+        { label: say.numbers.chances, ours: st.home.xg.toFixed(2), theirs: st.away.xg.toFixed(2) },
+        { label: say.numbers.shots, ours: n(st.home.shots), theirs: n(st.away.shots) },
+        { label: say.numbers.entries, ours: n(st.home.thirdEntries), theirs: n(st.away.thirdEntries) },
+        { label: say.numbers.behind, ours: `${st.home.throughAttempts} / ${st.home.throughCompleted}`, theirs: `${st.away.throughAttempts} / ${st.away.throughCompleted}` },
+        { label: say.numbers.headers, ours: n(st.home.headersWon), theirs: n(st.away.headersWon) },
         ...(st.home.corners === undefined
           ? []
           : [
-              { label: 'Corners', ours: n(st.home.corners ?? 0), theirs: n(st.away.corners ?? 0) },
-              { label: 'Fouls (yellow cards)', ours: `${st.home.fouls ?? 0} (${st.home.yellows ?? 0})`, theirs: `${st.away.fouls ?? 0} (${st.away.yellows ?? 0})` },
-              { label: 'Offsides', ours: n(st.home.offsides ?? 0), theirs: n(st.away.offsides ?? 0) },
+              { label: say.numbers.corners, ours: n(st.home.corners ?? 0), theirs: n(st.away.corners ?? 0) },
+              { label: say.numbers.fouls, ours: `${st.home.fouls ?? 0} (${st.home.yellows ?? 0})`, theirs: `${st.away.fouls ?? 0} (${st.away.yellows ?? 0})` },
+              { label: say.numbers.offsides, ours: n(st.home.offsides ?? 0), theirs: n(st.away.offsides ?? 0) },
             ]),
       ],
       next: rec.fixture === 1 ? 'clubday' : 'monday',
@@ -2201,19 +2222,17 @@ export class Room {
     const proposals: ProposalView[] = this.actionsNow().map((actionId) => {
       const w = this.wording(actionId)!;
       let reason = this.whyNot(actionId);
-      if (!reason && this.ballot) reason = 'One vote at a time.';
-      if (!reason && this.connectedCount() < MIN_VOTERS) reason = 'A vote needs at least two board members online.';
-      return { actionId, label: w.label, terms: w.terms, available: !reason, reason, sway: sway(actionId) };
+      if (!reason && this.ballot) reason = this.t.whyNot.oneAtATime;
+      if (!reason && this.connectedCount() < MIN_VOTERS) reason = this.t.whyNot.needTwo;
+      return { actionId, label: w.label, terms: w.terms, available: !reason, reason, sway: sway(actionId, this.t) };
     });
     const cardById = (id: string) => [...this.mondayEvidence, ...this.dayEvidence, ...this.world.evidence].find((e) => e.id === id);
+    const gate = this.gate();
     return {
       code: this.code,
       phase: this.phase,
-      handover: [
-        `${sc.bid.from} have bid ${money(sc.bid.feeK)} for ${cap.name}, your captain. He is ${cap.age}: he wins the headers and cannot chase.`,
-        `You have ${Math.round(sc.bid.deadlineSec / 60)} minutes. One department each, one vote each.`,
-      ],
-      roles: ROLE_IDS.map((id) => ({ id, title: ROLES[id].title, question: ROLES[id].question(sc), holderId: this.members.find((m) => m.roles.includes(id))?.id ?? null })),
+      handover: this.t.handover({ bidder: sc.bid.from, feeK: sc.bid.feeK, captain: cap.name, age: cap.age, minutes: Math.round(sc.bid.deadlineSec / 60) }),
+      roles: ROLE_IDS.map((id) => ({ id, title: this.t.roles.title[id], question: this.t.roles.question[id](cap.name), holderId: this.members.find((m) => m.roles.includes(id))?.id ?? null })),
       clockSecondsLeft: meeting
         ? Math.max(0, Math.ceil(((c.deadlinePassed ? c.closesAtMs : c.deadlineAtMs) - c.meetingMs) / 1000))
         : day
@@ -2229,16 +2248,16 @@ export class Room {
         return card ? [{ card, sharedById: s.byId }] : [];
       }),
       visiting: me ? this.visiting(me) : [],
-      gate: this.gate(),
-      lang: 'en',
+      gate: gate && { label: gate.label, note: gate.note },
+      lang: this.lang,
       watch: this.watchView(me),
-      standing: standingView(this.sc, this.club, this.results(), this.phase === 'done'),
+      standing: standingView(this.sc, this.club, this.results(), this.phase === 'done', this.t),
       voice: this.voice(nowMs),
       replays:
         last && (day || monday)
           ? [
               ...this.topIncidents(last).map((inc) => ({ clipId: `incident:${last.fixture}:${last.incidents.indexOf(inc)}`, clock: inc.clock, text: inc.text })),
-              ...(last.marks ?? []).map((m, i) => ({ clipId: `mark:${last.fixture}:${i}`, clock: m.clock, text: `Noted by ${m.by} (recruitment).` })),
+              ...(last.marks ?? []).map((m, i) => ({ clipId: `mark:${last.fixture}:${i}`, clock: m.clock, text: this.t.clips.notedBy(m.by) })),
             ]
           : [],
       notebook: this.notebook(me),
@@ -2246,13 +2265,13 @@ export class Room {
       bench: this.benchView(),
       fixture: this.fixture,
       opponentName: (day ? sc.fixtureTwo.opponent : this.def.away).name,
-      lastResult: this.records[0]?.finished ? `Tuesday: ${sc.club.name} ${this.records[0].score.home}–${this.records[0].score.away} ${sc.opponent.name}` : null,
+      lastResult: this.records[0]?.finished ? this.t.match.tuesday(this.scoreOf(this.records[0].score, 1)) : null,
       moments: this.phase === 'matchday' || this.phase === 'review' ? (this.record?.incidents ?? []).slice(-5).map((i) => ({ clock: i.clock, text: i.text })) : [],
       preferences: this.preferencesView(memberId),
       week: this.weekSummary(),
       meta: this.meta(),
       physio: this.physio(),
-      training: c.training ? TRAINING[c.training].label : null,
+      training: c.training ? this.t.wording.training[c.training].label : null,
       decisions: this.decisions.map<DecisionView>((d) => ({
         label: d.label,
         passed: d.passed,
@@ -2293,6 +2312,7 @@ export class Room {
   toSave(): RoomSave {
     return structuredClone({
       saveVersion: SAVE_VERSION,
+      lang: this.lang,
       code: this.code,
       scenarioId: this.sc.id,
       scenarioVersion: this.sc.version,
@@ -2334,11 +2354,14 @@ export class Room {
     room.usage = {};
     room.prefs = {};
     room.lastBallot = null;
-    room.addLog('room', 'A new board takes the chairs. The minutes above are the last board\'s.');
+    room.addLog('room', world.t.log.newBoard);
     return room;
   }
 
-  /** Bring a room back from a save of any supported version. Throws IncompatibleSave with a readable reason. */
+  /**
+   * Bring a room back from a save of any supported version. Throws IncompatibleSave with a readable reason.
+   * `world` should be the one for the save's language (`langOfSave`): the texts in a save stay as they were written.
+   */
   static fromSave(raw: unknown, world: RoomWorld, nowMs: number): Room {
     const save = migrateSave(raw);
     if (save.scenarioId !== world.sc.id || save.scenarioVersion !== world.sc.version) {
@@ -2371,7 +2394,13 @@ export class Room {
     room.log = save.log;
     room.logSeq = save.logSeq;
     room.ballotSeq = save.ballotSeq;
-    if (save.ballotWasOpen) room.addLog('vote', 'A vote was open when the server stopped. It has lapsed; nothing changed.');
+    if (save.ballotWasOpen) room.addLog('vote', world.t.log.voteLapsedOnRestart);
     return room;
   }
+}
+
+/** The language a save was played in. Saves from before rooms had a language are English. */
+export function langOfSave(raw: unknown): Lang {
+  const lang = (raw as { lang?: unknown } | null)?.lang;
+  return isLang(lang) ? lang : 'en';
 }

@@ -20,12 +20,23 @@ describe('saves from older builds', () => {
     expect(view.phase).toBe('review');
     expect(view.fixture).toBe(2);
     expect(view.lineup.map((x) => x.name)).toEqual(expected.lineup);
-    expect(view.promises[0]).toEqual(expected.promise);
+    // The promise is the one the old build recorded; only the sentence that states it is this build's.
+    expect(view.promises[0]).toEqual({ ...expected.promise, terms: 'Reyes was promised a start against Northgate.' });
     expect(view.decisions.map((d) => ({ label: d.label, passed: d.passed, yes: d.yes, no: d.no, proposer: d.proposer }))).toEqual(expected.decisions);
     expect(view.review!.headline).toBe(expected.headline);
-    expect(view.review!.decided).toEqual(expected.decided);
-    // The counts are the old build's; the sentence around them is this build's ("on his side", not "into his channel").
-    expect(view.review!.happened).toEqual(expected.happened);
+    // The same three things the old build said the board decided (expected.decided), in this build's shorter words.
+    expect(expected.decided).toHaveLength(3);
+    expect(view.review!.decided).toEqual(['Start Reyes instead of Brennan (2–0, Ana).', 'Train rest defence (2–0, Ana).', 'Promise to Reyes: kept.']);
+    // The counts are the old build's (Hallam contested no header, Reyes won his one, nothing went in behind either); they are now a table, not sentences.
+    expect(expected.happened[1]).toMatch(/Reyes contested 1 header and won 1; no ball went in behind/);
+    expect(view.review!.backs).toEqual([
+      { name: 'Hallam', headers: '0 of 0', behind: '0 of 0', duels: '0 / 0' },
+      { name: 'Reyes', headers: '1 of 1', behind: '0 of 0', duels: '0 / 0' },
+    ]);
+    // Nobody scored and nobody changed shape, so there is nothing to tell; and an old match has no corners or fouls to list.
+    expect(view.review!.happened).toEqual([]);
+    expect(view.review!.numbers.find((n) => n.label === 'Shots')).toEqual({ label: 'Shots', ours: '0', theirs: '4' });
+    expect(view.review!.numbers.some((n) => n.label === 'Corners')).toBe(false);
     expect(view.finance.cashK).toBe(expected.cashK);
     expect(view.lastResult).toBe(expected.tuesday);
     expect(room.authenticate(you.id, you.token).name).toBe('Ana');
@@ -89,7 +100,9 @@ describe('the Thursday demo', () => {
     expect(typeof template.records[0].seed).toBe('number');
     // It carries its own length, so its clips play on a server set up for shorter (or longer) spells.
     expect(template.records[0].spellSec).toBe(600);
-    expect(template.records[0].clockRate).toBe(3);
+    // The second half, from the kick-off: ten minutes of football for forty-five on the clock.
+    expect(template.records[0].clockRate).toBe(4.5);
+    expect(template.records[0].startClockSec).toBe(45 * 60);
   });
 
   it('gives a new board the clip, the fitness report, the promise and something for recruitment', () => {
@@ -106,10 +119,17 @@ describe('the Thursday demo', () => {
     // Two people, two departments each, without anyone having to choose.
     expect([sam.roles.length, jo.roles.length]).toEqual([2, 2]);
     let view = room.view(now, sam.id);
-    expect(view.review!.headline).toBe('Millfield 2–3 Castleton Athletic');
-    // The review tells how the goals came, and one of them came down Brennan's side.
-    expect(view.review!.happened.some((l) => /scored for Castleton Athletic from a ball played in behind\. Just before it: \w+ got in behind on Brennan's side\./.test(l))).toBe(true);
-    expect(view.standing.table.find((r) => r.us)).toMatchObject({ pts: 31 });
+    expect(view.review!.headline).toBe('Millfield 2–2 Castleton Athletic');
+    // The review tells how each goal came, one line a goal, and gives the centre-backs as counts.
+    const goals = view.review!.happened.filter((l) => /^\d\d:\d\d \w+ \((MIL|CAS)\) · /.test(l));
+    expect(goals).toHaveLength(2);
+    // Ours came from a set piece; theirs names the duel that went against us just before it, and the plan we were on.
+    expect(goals.find((l) => l.includes('(MIL)'))).toMatch(/ · from a free kick · we were playing short$/);
+    expect(goals.find((l) => l.includes('(CAS)'))).toMatch(/ · Hallam lost a header to \w+ · we were playing short$/);
+    expect(view.review!.backs.map((b) => b.name)).toEqual(['Hallam', 'Brennan']);
+    expect(view.review!.backs.every((b) => /^\d+ of \d+$/.test(b.headers) && /^\d+ of \d+$/.test(b.behind) && /^\d+ \/ \d+$/.test(b.duels))).toBe(true);
+    // A draw: one point on the 31 they started with.
+    expect(view.standing.table.find((r) => r.us)).toMatchObject({ pts: 32 });
     expect(view.review!.incidents.some((i) => /got in behind on Brennan's side/.test(i.text))).toBe(true);
     expect(view.decisions.map((d) => `${d.label}: ${d.passed}`)).toEqual(expect.arrayContaining(['Promise Reyes a start: true']));
 
@@ -118,11 +138,11 @@ describe('the Thursday demo', () => {
     expect(view.phase).toBe('clubday');
     const clip = view.replays.find((r) => /got in behind on Brennan's side/.test(r.text))!;
     expect(clip).toBeTruthy();
-    expect(view.physio.join(' ')).toMatch(/Hallam \(34\): fit to start, but about \d+% short of his usual pace/);
-    expect(view.physio.at(-1)).toMatch(/pushed up, a centre-back has to turn and chase/);
+    expect(view.physio.join(' ')).toMatch(/Hallam \(34\): \d+% off his pace\..*Slow legs show when a man has to turn and chase\./);
+    expect(view.physio.at(-1)).toMatch(/Only a recovery week gives pace back/);
     expect(view.promises[0]).toMatchObject({ status: 'due' });
     const all = [...view.desk, ...room.view(now, jo.id).desk];
-    expect(all.find((c) => c.id === 'day-rec')!.headline).toMatch(/scout will be at Saturday's match to watch Reyes/);
+    expect(all.find((c) => c.id === 'day-rec')!.headline).toMatch(/Fenwick Town watch Reyes on Saturday\. If he plays, a loan is worth about £150k; if not, £60k\./);
 
     // The clip plays, from the TV, exactly as it was on Tuesday.
     const walk = (m: { id: string }, x: number, y: number) => {
@@ -152,7 +172,7 @@ describe('the Thursday demo', () => {
       run(testWorld().sc.fixtureTwo.passage.durationSec * 1000 + 300);
       return room.view(now, sam.id).review!.informed;
     })();
-    expect(informed.join(' ')).toMatch(/Shown on the TV that day: \d\d:\d\d: \w+ got in behind on Brennan's side\./);
+    expect(informed.join(' ')).toMatch(/On the TV: \d\d:\d\d: \w+ got in behind on Brennan's side\./);
   });
 });
 

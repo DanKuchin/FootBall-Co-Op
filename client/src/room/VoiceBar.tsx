@@ -43,7 +43,7 @@ export function VoiceBar({ room, youId, bell = true }: { room: RoomView; youId: 
               ? 'The browser refused the microphone. Allow it for this site and try again.'
               : v.status === 'unavailable'
                 ? 'This browser cannot do voice here (it needs a secure page and a microphone).'
-                : 'Your browser will ask for the microphone. Sound goes straight between your browsers, not through the game server.'}
+                : ''}
           </p>
         </>
       ) : (
@@ -65,14 +65,14 @@ export function VoiceBar({ room, youId, bell = true }: { room: RoomView; youId: 
           )}
           <p className="voice-who" data-testid="voice-who">
             {v.status === 'muted'
-              ? 'You are muted: nobody hears you. Press M to speak.'
+              ? 'Muted. Press M to speak.'
               : room.voice.mode === 'all'
                 ? room.voice.why
                 : !others
                   ? 'Nobody else has joined voice yet.'
                   : heard.length
-                    ? `Heard by ${heard.join(' and ')}. Anyone further away cannot hear you.`
-                    : 'Nobody is close enough to hear you. Walk over, or ring the bell.'}
+                    ? `Heard by ${heard.join(' and ')}.`
+                    : 'Nobody is close enough to hear you.'}
           </p>
         </>
       )}
@@ -96,7 +96,7 @@ export function VoiceBar({ room, youId, bell = true }: { room: RoomView; youId: 
       )}
       {bell && (
         <button className="btn wide bell-btn" data-testid="bell" disabled={!!room.voice.bell} onClick={() => connection.send({ type: 'bell' })}>
-          {room.voice.bell ? `The bell is ringing · ${room.voice.bell.secondsLeft}s` : 'Ring the bell: everyone hears everyone'}
+          {room.voice.bell ? `Bell · ${room.voice.bell.secondsLeft}s` : 'Ring the bell'}
         </button>
       )}
     </section>

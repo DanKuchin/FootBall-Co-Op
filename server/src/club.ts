@@ -252,14 +252,14 @@ export function passageFor(
 export const TRAINING: Record<TrainingId, { label: string; terms: string }> = {
   recovery: {
     label: 'Train for recovery',
-    terms: 'A light week. Tired legs get most of their pace back for Saturday. Nothing else is worked on.',
+    terms: 'A light week. Tired legs get most of their pace back. Nothing else is worked on.',
   },
   restDefence: {
     label: 'Train rest defence',
-    terms: 'When we have the ball the back four holds a few metres deeper and does not step up the moment it is lost. Fewer runs in behind us; a little less support for the attack.',
+    terms: 'The back four stays deeper while we attack. Fewer runs in behind us; less support going forward.',
   },
   buildup: {
     label: 'Train playing out',
-    terms: 'Work on moving the ball through a packed defence: fewer passes given away, a little more created. Does nothing for tired legs or for the space behind us.',
+    terms: 'Fewer passes given away, a little more created. Nothing for tired legs or the space behind us.',
   },
 };

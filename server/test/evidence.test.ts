@@ -32,12 +32,25 @@ describe('what the staff know', () => {
   });
 
   it('says so when the evidence is thin', () => {
-    expect(evidence.find((c) => c.id === 'dev-kid')!.basis).toMatch(/^Thin: 2 watched/);
+    // What the staff watched is a half now, and two of them is thin.
+    expect(evidence.find((c) => c.id === 'dev-kid')!.basis).toMatch(/^Thin: 2 halves watched of senior football\. One afternoon moves every number\./);
     // Short enough to be read against a five-minute clock: a sentence to say, and at most two or three lines behind it.
     const words = (t: string) => t.trim().split(/\s+/).length;
     expect(evidence.every((c) => c.lines.length <= 3)).toBe(true);
-    expect(evidence.reduce((n, c) => n + words(c.headline) + words(c.lines.join(' ')), 0)).toBeLessThan(600);
+    expect(evidence.reduce((n, c) => n + words(c.headline) + words(c.lines.join(' ')), 0)).toBeLessThan(520);
+    // No first sentence runs past what can be said in one breath.
+    for (const c of evidence) expect(words(c.headline), c.id).toBeLessThanOrEqual(22);
     // Tuesday's live vote has a report behind it, drawn from a match already played.
-    expect(evidence.find((c) => c.id === 'tac-press')!.headline).toMatch(/won it in that side's half about \d+\.\d times a spell/);
+    expect(evidence.find((c) => c.id === 'tac-press')!.headline).toMatch(/^They win the ball high about \d+\.\d times a half\. Play through it, or go over it\.$/);
+  });
+
+  it('puts one report in front of each department and keeps the rest behind "more"', () => {
+    const lead = evidence.filter((c) => !c.more);
+    expect(lead.map((c) => c.id).sort()).toEqual(['ana-prevents', 'dev-kid', 'rec-lead', 'tac-without']);
+    // Exactly one each: the answer to that department's first question.
+    expect(new Set(lead.map((c) => c.role)).size).toBe(4);
+    // Nothing is lost: every department still has more to open, and the clips are still attached.
+    for (const role of ['recruitment', 'tactics', 'development', 'analysis'] as const) expect(evidence.some((c) => c.role === role && c.more), role).toBe(true);
+    expect(evidence.filter((c) => c.clipId).length).toBeGreaterThanOrEqual(2);
   });
 });

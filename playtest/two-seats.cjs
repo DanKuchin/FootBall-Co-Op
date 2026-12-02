@@ -107,6 +107,8 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
 
   // --- They disagree ---------------------------------------------------------------
   await go(ana, 'recruitment');
+  // The firm deal is not recruitment's lead report: it is behind "More".
+  await ana.page.getByTestId('more-reports').locator('summary').first().click();
   await ana.page.getByTestId('report-rec-firm').getByRole('button', { name: 'Put on the table' }).click();
   await go(ben, 'analysis');
   await ben.page.getByTestId('report-ana-prevents').getByRole('button', { name: 'Put on the table' }).click();
@@ -134,7 +136,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
 
   // --- Tuesday -----------------------------------------------------------------------
   await ben.page.getByRole('button', { name: 'Kick off' }).click();
-  say('Tuesday kicks off: the last half hour, Hallam in the side, playing through Castleton\'s press.');
+  say('Tuesday kicks off: the second half, watched in full, Hallam in the side, playing through Castleton\'s press.');
   await ana.page.getByTestId('review').waitFor({ timeout: 400000 });
   let r = await room(ana);
   say(`Tuesday ends ${r.review.headline}.`);
@@ -185,7 +187,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   // What the review listed, the minutes, and Ben's Thursday item: any of them may carry it.
   const tuesday = (await ben.page.evaluate(() => window.__fc.getState().room.log.map((l) => l.text))).join(' ');
   const hallamCaught = [tuesdayReview, tuesday, JSON.stringify(ben.day)].some((t) => /got in behind on Hallam's side/.test(t));
-  const hallamTired = r.physio.some((l) => /^Hallam.*short of his usual pace/.test(l));
+  const hallamTired = r.physio.some((l) => /^Hallam.*off his pace/.test(l));
   const out = hallamCaught ? 'Hallam' : 'Brennan';
   const why = hallamCaught
     ? `On Tuesday a runner got in behind Hallam, the physio says he is ${hallamTired ? 'short of pace' : 'fine'}, and Northgate leave two quick forwards on halfway.`
@@ -209,8 +211,12 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   note('Thursday length', `${Math.round((Date.now() - thursday) / 1000)} s`);
 
   // --- Saturday ------------------------------------------------------------------------
+  // Both would rather have the highlights this time.
+  for (const p of [ana, ben]) await p.page.getByTestId('watch-highlights').click();
+  await sleep(400);
+  note('How Saturday is taken', (await room(ana)).watch.mode);
   await ana.page.getByRole('button', { name: 'Kick off' }).click();
-  say('Saturday kicks off against Northgate.');
+  say('Saturday kicks off against Northgate, as highlights.');
   await sleep(20000);
   await shot(ana, '05-ana-saturday-live.png');
   await ben.page.getByTestId('review').waitFor({ timeout: 400000 });
@@ -219,6 +225,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await shot(ben, '06-ben-final-review.png');
   for (const line of r.review.decided) console.log(`      decided: ${line}`);
   for (const line of r.review.happened) console.log(`      happened: ${line}`);
+  for (const b of r.review.backs) console.log(`      ${b.name}: headers ${b.headers}, beaten in behind ${b.behind}, stopped / passed ${b.duels}`);
   for (const line of r.review.before) console.log(`      before: ${line}`);
   note('Promise', `${r.promises[0].status}: ${r.promises[0].detail}`);
 

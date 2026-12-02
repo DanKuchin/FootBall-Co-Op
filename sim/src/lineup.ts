@@ -16,7 +16,7 @@ export interface PassageSetup {
   clockRate?: number;
   score: { home: number; away: number };
   startingPossession: TeamId;
-  startingOwner?: 'midfield' | 'keeper';
+  startingOwner?: 'midfield' | 'keeper' | 'kickoff';
 }
 
 export interface ClubSheet {

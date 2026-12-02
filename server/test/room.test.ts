@@ -100,7 +100,7 @@ describe('the captain decision', () => {
     const view = room.view(clock.now, members[0]!.id);
     const firm = view.proposals.find((p) => p.actionId === 'firm.sign')!;
     expect(firm).toMatchObject({ available: false, reason: expect.stringMatching(/Wages would be £433k/) });
-    expect(firm.terms).toMatch(/Fee £3.8m, wages £38k a week/);
+    expect(firm.terms).toMatch(/^£3\.8m, £38k a week\. .*Funds £200k; wages £433k of £420k\.$/);
     expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'firm.sign' }, clock.now))).toBe('not_allowed');
     expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'lead.sign' }, clock.now))).toBe('not_allowed');
     expect(code(() => room.handle(members[0]!.id, { type: 'propose', actionId: 'line.drop' }, clock.now))).toBe('not_allowed');
@@ -243,14 +243,16 @@ describe('from the decision to the match and back', () => {
     expect(room.club.cashK).toBe(5400);
   });
 
-  it('plays the last half hour in a few minutes: quick through quiet spells, normal speed when it matters', () => {
+  it('plays the second half in a few minutes: quick through quiet spells, normal speed when it matters', () => {
     const { room, members, clock, pass } = play('keep');
     pass('meeting.close');
     room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
     const speeds: number[] = [];
     const clocks: number[] = [];
     room.setListener({ roomChanged() {}, ping() {}, callout() {}, dirty() {}, matchChanged() {}, frame: (f) => (speeds.push(f.speed), clocks.push(f.clockSec)) });
-    expect(room.frame().clockSec).toBe(60 * 60);
+    // Half-time: the second half starts from the centre spot.
+    expect(room.frame().clockSec).toBe(45 * 60);
+    expect(room.match.restart).toMatchObject({ kind: 'kickoff', team: 'away' });
     // The opening seconds are shown as they are.
     clock.run(3000);
     expect(new Set(speeds)).toEqual(new Set([1]));
@@ -322,16 +324,23 @@ describe('the week: review, club day and the second match', () => {
   it('keeps what the board caused apart from what then happened, and offers the moments as clips', () => {
     const { room, members, clock } = toFirstReview('firm');
     const review = room.view(clock.now, members[0]!.id).review!;
-    expect(review.decided).toEqual([
-      'The board sold Hallam (2–0, proposed by Ana).',
-      "It signed Maddox (2–0, proposed by Ana). He started in Hallam's place.",
-    ]);
-    // First how each goal came about, as the football went; then what each centre-back did. Nothing says what Hallam would have done.
-    const goals = review.happened.filter((l) => /^\d\d:\d\d \w+ scored for /.test(l));
+    expect(review.decided).toEqual(['Sold Hallam (2–0, Ana).', 'Signed Maddox (2–0, Ana).']);
+    // First how each goal came about, as the football went, one line a goal. Nothing says what Hallam would have done.
+    const goals = review.happened.filter((l) => /^\d\d:\d\d \w+ \((MIL|CAS)\) · /.test(l));
     expect(goals.length).toBe(Number(review.headline.match(/(\d)–(\d)/)![1]) + Number(review.headline.match(/(\d)–(\d)/)![2]) - 2); // it started 1–1
-    for (const g of goals) expect(g).toMatch(/ (from a ball played in behind|after (we|they) won the ball in (their|our) half|with a header from a cross|from distance|from open play)\./);
-    expect(review.happened.find((l) => l.startsWith('Maddox '))).toMatch(/^Maddox (contested \d+ headers? and won \d+|did not contest a header); /);
+    // Each says how it came (or the caption of the ball lost that led to it), and what we were doing at the time.
+    for (const g of goals) {
+      expect(g).toMatch(/ · (from a corner|from a free kick|penalty|ball in behind|won the ball high|won the ball in our half|header from a cross|from distance|open play|[^·]+ in our half|[^·]+ got in behind on \w+'s side|[^·]+ lost a header to \w+)( · |$)/);
+      expect(g).toMatch(/ · we were (playing short|going long)$/);
+    }
+    // Then the thing Tuesday's vote could change, as counts.
+    expect(review.happened.at(-1)).toMatch(/^Ball lost in our half: \d+ \(playing short throughout\)\. Their shots straight from it: \d+\.$/);
+    // The centre-backs are a table of counts: the man who played instead of Hallam, and his partner.
+    expect(review.backs.map((b) => b.name)).toEqual(['Maddox', 'Brennan']);
+    for (const b of review.backs) expect(b).toMatchObject({ headers: expect.stringMatching(/^\d+ of \d+$/), behind: expect.stringMatching(/^\d+ of \d+$/), duels: expect.stringMatching(/^\d+ \/ \d+$/) });
     expect(review.happened.join(' ')).not.toMatch(/Hallam|usually|because|cost/i);
+    // The referee's part of the match is in the numbers.
+    expect(review.numbers.map((n) => n.label)).toEqual(expect.arrayContaining(['Shots', 'Corners', 'Fouls (yellow cards)', 'Offsides']));
     expect(review.next).toBe('clubday');
     expect(review.incidents.length).toBeGreaterThan(0);
 
@@ -350,8 +359,10 @@ describe('the week: review, club day and the second match', () => {
         clipRun = f.run;
       },
     });
-    room.handle(members[1]!.id, { type: 'play_clip', clipId: review.incidents[0]!.clipId }, clock.now);
-    expect(room.view(clock.now, members[0]!.id).tv!.title).toContain(review.incidents[0]!.text);
+    // A moment that was captioned on the pitch when it happened (a duel, not a goal).
+    const moment = review.incidents.find((i) => /header|got in behind|in our half|took the ball/.test(i.text)) ?? review.incidents[0]!;
+    room.handle(members[1]!.id, { type: 'play_clip', clipId: moment.clipId }, clock.now);
+    expect(room.view(clock.now, members[0]!.id).tv!.title).toContain(moment.text);
     clock.run(17_000);
     expect(frames.length).toBeGreaterThan(60);
     // The replay says what the live match said, at the same moments, so the duel can be found again.
@@ -380,7 +391,7 @@ describe('the week: review, club day and the second match', () => {
       // One short item per department, split across the two desks.
       expect([...ana.desk, ...ben.desk].map((c) => c.id).sort()).toEqual(['day-ana', 'day-dev', 'day-rec', 'day-tac']);
       expect(ana.desk.every((c) => c.headline.length > 20)).toBe(true);
-      expect(ana.physio.join(' ')).toMatch(branch === 'keep' ? /Hallam \(34\): fit to start, but about \d+% short of his usual pace/ : /Reyes: (fresh|played)/);
+      expect(ana.physio.join(' ')).toMatch(branch === 'keep' ? /Hallam \(34\): \d+% off his pace\./ : /Reyes: (fresh|\d+% off his pace|fine)\./);
       expect(ana.proposals.map((p) => p.actionId)).toEqual(expect.arrayContaining(['train:recovery', 'train:restDefence', 'train:buildup']));
       // Handing in the team sheet is a ready check, not a vote.
       expect(ana.proposals.some((p) => p.actionId === 'day.close')).toBe(false);
@@ -400,7 +411,7 @@ describe('the week: review, club day and the second match', () => {
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
     lodge(room, members, clock.now);
     const tired = room.view(clock.now, members[0]!.id).physio.find((l) => l.startsWith('Hallam'))!;
-    expect(tired).toMatch(/short of his usual pace/);
+    expect(tired).toMatch(/^Hallam \(34\): [4-9]% off his pace/);
 
     pass(`select:${kid}:${sc.partnerId}`);
     pass('train:restDefence');
@@ -426,12 +437,9 @@ describe('the week: review, club day and the second match', () => {
     expect(room.def.home.players[3]!.name).toBe('Reyes');
     expect(room.def.home.players[slot]!.pace).toBeLessThan(6.1); // Hallam is carrying Tuesday
     view = room.view(clock.now, members[0]!.id);
-    expect(view.review!.decided).toEqual([
-      'The board voted to start Reyes instead of Brennan (2–0, proposed by Ana).',
-      'It chose to train rest defence (2–0, proposed by Ana).',
-    ]);
+    expect(view.review!.decided).toEqual(['Start Reyes instead of Brennan (2–0, Ana).', 'Train rest defence (2–0, Ana).']);
     expect(view.review!.next).toBe('monday');
-    expect(view.review!.happened.some((h) => h.startsWith('Reyes '))).toBe(true);
+    expect(view.review!.backs.map((b) => b.name)).toEqual(['Hallam', 'Reyes']);
 
     // After a restart the save remembers both matches and what was decided.
     const after = restart(room, clock.now);
@@ -459,24 +467,27 @@ describe('the week: review, club day and the second match', () => {
   it('shows the exact terms of a promise before the vote, and records it as kept', () => {
     const s = toFirstReview('keep', { promise: true });
     const { room, members, clock, pass } = s;
-    expect(room.view(clock.now, members[0]!.id).review!.decided.at(-1)).toBe('It promised Reyes a start on Saturday (2–0, proposed by Ana).');
+    expect(room.view(clock.now, members[0]!.id).review!.decided.at(-1)).toBe('Promised Reyes Saturday (2–0, Ana).');
     room.handle(members[0]!.id, { type: 'next_day' }, clock.now);
     lodge(room, members, clock.now);
     const view = room.view(clock.now, members[0]!.id);
     expect(view.promises).toEqual([
-      { terms: 'The board promised Reyes a start against Northgate.', status: 'due', detail: 'Approved 2–0 on Tuesday, proposed by Ana.' },
+      { terms: 'Reyes was promised a start against Northgate.', status: 'due', detail: 'Voted 2–0, proposed by Ana.' },
     ]);
     const proposal = (id: string) => view.proposals.find((p) => p.actionId === id)!;
-    expect(view.gate!.note).toMatch(/promised Reyes a start against Northgate\. Approved 2–0 on Tuesday, proposed by Ana\. He is NOT in this eleven: handing it in breaks the promise/);
-    expect(proposal(`select:${kid}:${sc.partnerId}`).terms).toMatch(/This selection keeps that promise/);
-    expect(proposal(`select:${kid}:${sc.captainId}`).terms).toMatch(/Marlow takes the armband.*keeps that promise/);
+    // The ready check says, before anyone presses, what handing this sheet in does to the promise.
+    expect(view.gate!.note).toBe('This eleven plays Northgate. Reyes is NOT in it: this breaks the promise.');
+    expect(proposal(`select:${kid}:${sc.partnerId}`).terms).toMatch(/^Reyes starts; Brennan is on the bench\. .*This keeps the promise to Reyes\.$/);
+    expect(proposal(`select:${kid}:${sc.captainId}`).terms).toMatch(/Marlow is captain\. This keeps the promise to Reyes\.$/);
+    expect(proposal(`select:${sc.partnerId}:${kid}`)).toBeUndefined(); // he is not in the side to be taken out of it
 
     pass(`select:${kid}:${sc.captainId}`); // the captain makes way
     expect(room.currentXi().captainId).toBe(sc.viceCaptainId);
     toSecondReview(s);
     const after = room.view(clock.now, members[0]!.id);
     expect(after.promises[0]).toMatchObject({ status: 'kept', detail: expect.stringMatching(/thanked the board/) });
-    expect(after.review!.decided.join(' ')).toMatch(/The promise to Reyes was kept/);
+    expect(after.review!.decided).toContain('Promise to Reyes: kept.');
+    expect(room.view(clock.now, members[0]!.id).gate).toBeNull();
     expect(room.logText().join(' ')).toMatch(/Promise kept/);
   });
 
@@ -489,7 +500,7 @@ describe('the week: review, club day and the second match', () => {
     const check = (r: Room) => {
       const v = r.view(clock.now, members[0]!.id);
       expect(v.promises[0]).toMatchObject({ status: 'broken', detail: expect.stringMatching(/left out after being promised this match/) });
-      expect(v.review!.decided.join(' ')).toMatch(/The promise to Reyes was broken/);
+      expect(v.review!.decided).toContain('Promise to Reyes: broken.');
       expect(r.club.promise).toBe('broken');
       expect(r.club.roster).toContain(kid); // he is disappointed, not gone
     };
@@ -533,7 +544,7 @@ describe('private views before Thursday\'s discussion', () => {
     let view = room.view(clock.now, ana!.id);
     expect(view.preferences).toMatchObject({ mine: null, lodgedIds: [], waitingFor: ['Ana', 'Ben'] });
     expect(view.preferences!.pairs.map((p) => p.label)).toEqual(['Hallam + Brennan', 'Hallam + Reyes', 'Brennan + Reyes']);
-    expect(view.proposals.every((p) => !p.available && /Own views first: waiting for Ana and Ben, for 60 more seconds at most/.test(p.reason))).toBe(true);
+    expect(view.proposals.every((p) => !p.available && p.reason === 'Own views first (Ana, Ben): 60s at most.')).toBe(true);
     expect(code(() => room.handle(ana!.id, { type: 'propose', actionId: 'train:recovery' }, clock.now))).toBe('not_allowed');
     expect(code(() => room.handle(ana!.id, { type: 'share', evidenceId: view.desk[0]!.id }, clock.now))).toBe('not_allowed');
 
@@ -560,7 +571,7 @@ describe('private views before Thursday\'s discussion', () => {
     clock.run(20_000);
     view = room.view(clock.now, members[0]!.id);
     expect(view.preferences!.opensInSec).toBe(40);
-    expect(view.proposals[0]!.reason).toMatch(/waiting for Ben, for 40 more seconds at most/);
+    expect(view.proposals[0]!.reason).toBe('Own views first (Ben): 40s at most.');
     clock.run(41_000);
     view = room.view(clock.now, members[0]!.id);
     expect(view.preferences).toMatchObject({ opensInSec: 0, waitingFor: [] });
@@ -579,7 +590,7 @@ describe('private views before Thursday\'s discussion', () => {
     clock.run(200);
     room.handle(ana!.id, { type: 'kick_off' }, clock.now);
     clock.run(sc.fixtureTwo.passage.durationSec * 1000 + 200);
-    expect(room.view(clock.now, ana!.id).review!.before.join(' ')).toMatch(/Ben came in with no preference/);
+    expect(room.view(clock.now, ana!.id).review!.before).toContain('Ben: no preference.');
 
     // A seat that drops out before answering holds nobody up.
     const other = toThursday();
@@ -604,9 +615,9 @@ describe('private views before Thursday\'s discussion', () => {
     clock.run(sc.fixtureTwo.passage.durationSec * 1000 + 200);
     const review = room.view(clock.now, ben!.id).review!;
     expect(review.before).toEqual([
-      'Ana came in wanting Hallam + Reyes, rest defence. That is what the board did.',
-      'Ben came in wanting Hallam + Brennan, playing out. The board did something else, and they voted for it: the discussion moved them.',
-      'The board played Hallam + Reyes with rest defence.',
+      'Ana wanted Hallam + Reyes, rest defence. The board did that.',
+      'Ben wanted Hallam + Brennan, playing out. The board did something else, with their vote: the talk moved them.',
+      'Played: Hallam + Reyes, rest defence.',
     ]);
   });
 });
@@ -633,7 +644,8 @@ describe('recruitment owns something after the meeting', () => {
 
     let view = room.view(clock.now, members[0]!.id);
     const item = view.desk.find((c) => c.id === 'day-rec')!;
-    expect(item.headline).toMatch(/Sankt Aurel will still sell Varga for £4.6m, until the team sheet goes in/);
+    expect(item.title).toBe('Varga: still for sale');
+    expect(item.headline).toBe('Sankt Aurel will still sell him for £4.6m, until the team sheet goes in.');
     expect(view.proposals.map((p) => p.actionId)).toContain('lead.sign');
     const cash = room.club.cashK;
     pass('lead.sign');
@@ -685,7 +697,7 @@ describe('recruitment owns something after the meeting', () => {
       const { room, members, clock, pass, go } = s;
       const [ana, ben] = members as [typeof members[0], typeof members[0]];
       const item = room.view(clock.now, ana!.id).desk.find((c) => c.id === 'day-rec')!;
-      expect(item.headline).toMatch(/Fenwick Town's scout will be at Saturday's match to watch Reyes. If he plays, expect a loan offer of about £150k on Monday; if he does not, about £60k/);
+      expect(item.headline).toBe('Fenwick Town watch Reyes on Saturday. If he plays, a loan is worth about £150k; if not, £60k.');
       // Ben is shown it at the recruitment desk, opens it, and it is on the table when the board votes.
       go(ana!, 'recruitment');
       go(ben!, 'recruitment');
@@ -712,18 +724,20 @@ describe('recruitment owns something after the meeting', () => {
 
       // The review says what was in front of the board, and claims nothing about what moved it.
       const review = room.view(clock.now, ben!.id).review!;
-      expect(review.informed[0]).toMatch(/^Tuesday's match: MIL \d–\d CAS, and whatever each of you saw in it\.$/);
-      expect(review.informed[1]).toBe("On the table: Fenwick Town are sending a scout (recruitment and contracts, from Ana).");
-      expect(review.informed[2]).toBe('Nothing was shown on the TV that day.');
-      expect(review.informed.at(-1)).toMatch(/the game does not know/);
-      expect(review.informed.join(' ')).not.toMatch(/because|led to|caused/i);
+      expect(review.informed[0]).toMatch(/^Tuesday: MIL \d–\d CAS\.$/);
+      expect(review.informed[1]).toMatch(/^On the table: A scout for Reyes \(recruitment, from Ana\)\.$/);
+      expect(review.informed[2]).toBe('Nothing shown on the TV.');
+      expect(review.informed.at(-1)).toBe('The physio on tired legs.');
+      // A list of what was there. It gives no reasons and draws no conclusion.
+      expect(review.informed).toHaveLength(4);
+      expect(review.informed.join(' ')).not.toMatch(/because|led to|caused|moved/i);
       expect(room.view(clock.now, ben!.id).meta.usage[1]).toMatchObject({ name: 'Ben', lookedOthers: 1 });
 
       // Monday: the offer is for a player they saw, or did not; and the notes are at the TV.
       room.handle(ana!.id, { type: 'next_day' }, clock.now);
       const monday = room.view(clock.now, ana!.id);
       const offer = monday.desk.find((c) => c.id === 'mon-rec')!;
-      expect(offer.headline).toContain(play ? 'pay £150k' : 'pay £60k');
+      expect(offer.headline).toMatch(play ? /^£150k to take Reyes on loan until .*, wages covered\.$/ : /^£60k to take Reyes on loan until .*, wages covered\.$/);
       expect(offer.lines.join(' ')).toMatch(play ? /Their scout watched him on Saturday/ : /he did not play. £60k is what they will pay for a player they have not seen; it would have been £150k/);
       expect(monday.replays.filter((r) => r.clipId.startsWith('mark:2:')).map((r) => r.text)).toEqual(['Noted by Ana (recruitment).', 'Noted by Ana (recruitment).']);
       go(ana!, 'tv');
@@ -769,7 +783,7 @@ describe('Monday: the promise comes back', () => {
   it('he raises the broken promise himself, and the report says why his position changed', () => {
     const s = toMonday('broken');
     const card = talk(s);
-    expect(card.headline).toMatch(/Reyes wants to go: "You told me I would play on Saturday/);
+    expect(card.headline).toBe('Reyes wants to go: "You said I would play. I watched from the bench."');
     expect(card.lines[0]).toBe('His position changed because of the promise. The board promised him this match by 2–0, proposed by Ana. He was then left out against Northgate.');
     // Only the development lead hears it; the other seat sees the offer but not the conversation.
     const ben = s.room.view(s.clock.now, s.members[1]!.id);
@@ -786,7 +800,7 @@ describe('Monday: the promise comes back', () => {
 
   it('a kept promise makes him want to stay, and sending him away puzzles him', () => {
     const s = toMonday('kept');
-    expect(talk(s).headline).toMatch(/Reyes wants to stay: "You said I would play and I played/);
+    expect(talk(s).headline).toBe('Reyes wants to stay: "You said I would play, and I played."');
     expect(talk(s).lines[0]).toMatch(/comes from the promise being kept\. The board promised him this match by 2–0, proposed by Ana\. He started against Northgate/);
     const before = s.room.club.cashK;
     s.pass('loan.accept');
@@ -823,7 +837,7 @@ describe('Monday: the promise comes back', () => {
       const v = r.view(s.clock.now, s.members[0]!.id);
       expect(v.phase).toBe('done');
       expect(v.week[0]).toBe('In the meeting the board voted to: Promise Reyes a start (2–0, proposed by Ana).');
-      expect(v.week.join(' ')).toMatch(/promised Reyes a start against Northgate\. It was broken\./);
+      expect(v.week.join(' ')).toMatch(/Reyes was promised a start against Northgate\. It was broken\./);
       expect(v.week.join(' ')).toMatch(/On Monday it voted to: Loan Reyes to Fenwick Town \(2–0, proposed by Ana\)/);
       expect(v.week.join(' ')).toMatch(/shook hands and did not look back/);
       expect(v.meta.results).toHaveLength(2);

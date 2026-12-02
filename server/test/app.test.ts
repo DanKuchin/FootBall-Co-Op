@@ -235,7 +235,7 @@ describe('room server over WebSocket', () => {
     const [sam, jo, other] = [await connect(), await connect(), await connect()];
     sam.send({ type: 'create_room', name: 'Sam', demo: 'thursday' });
     await sam.until(() => !!sam.welcome, 'welcome');
-    expect(sam.room).toMatchObject({ phase: 'review', fixture: 1, lastResult: expect.stringMatching(/2–3/) });
+    expect(sam.room).toMatchObject({ phase: 'review', fixture: 1, lastResult: expect.stringMatching(/2–2/) });
     expect(sam.room!.code).not.toBe('DEMO');
     jo.send({ type: 'join_room', code: sam.room!.code, name: 'Jo' });
     await jo.until(() => !!jo.welcome, 'welcome');

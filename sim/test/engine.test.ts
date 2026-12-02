@@ -118,11 +118,11 @@ describe('headers, organisation and balls in behind', () => {
 describe('getting out against a side that presses', () => {
   const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
   const squad = [...sc.squad, sc.firm.player, sc.lead.player];
-  const passage = (out: 'short' | 'long') =>
-    buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: { ...sc.club, buildup: out }, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: { ...sc.passage, durationSec: 240 } });
-  const total = (out: 'short' | 'long', runs: number) => {
+  const passage = (out: 'short' | 'long', durationSec = 240) =>
+    buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: { ...sc.club, buildup: out }, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: { ...sc.passage, durationSec } });
+  const total = (out: 'short' | 'long', runs: number, durationSec = 240) => {
     const t = { lostHigh: 0, pressShots: 0, backLong: 0, backShort: 0 };
-    const d = passage(out);
+    const d = passage(out, durationSec);
     for (let i = 0; i < runs; i++) {
       const { stats } = runPassage(d, {
         seed: d.seed + i * 7919,
@@ -142,8 +142,9 @@ describe('getting out against a side that presses', () => {
 
   it('makes the two plans look different and cost different things', () => {
     expect(sc.opponent.press).toBe(true);
-    const short = total('short', 16);
-    const long = total('long', 16);
+    // Whole matches, and enough of them: over a few short spells the difference drowns in luck.
+    const short = total('short', 24, 600);
+    const long = total('long', 24, 600);
     // Told to go over the press, the back players mostly do; told to play through it, they almost never do.
     expect(long.backLong).toBeGreaterThan(long.backShort * 0.7);
     expect(short.backLong).toBeLessThan(short.backShort * 0.4);
@@ -189,6 +190,223 @@ describe('the goalkeeper', () => {
       }
     }
     expect(saves).toBeGreaterThan(3);
+  });
+});
+
+describe('the laws of the game', () => {
+  // The captain-decision passage as the board inherits it: a second half that starts from the centre spot.
+  const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
+  const squad = [...sc.squad, sc.firm.player, sc.lead.player];
+  const base = buildPassage({
+    id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi, xi: sc.xi,
+    captainId: sc.captainId, opponent: sc.opponent, passage: { ...sc.passage, durationSec: 240 },
+  });
+  const seeded = (r: number): PassageDef => ({ ...base, seed: 4242 + r * 7919 });
+  const L = 105;
+  const W = 68;
+  /** Play `runs` short matches; call `each` after every tick with what the restart was before it. */
+  const playAll = (runs: number, each: (d: PassageDef, s: MatchState, ev: SimEvent[], before: MatchState['restart'], ballBefore: [number, number]) => void) => {
+    for (let r = 0; r < runs; r++) {
+      const d = seeded(r);
+      const s = createMatch(d);
+      kickOff(s);
+      while (s.phase === 'live') {
+        const before = s.restart ? { ...s.restart } : null;
+        const ball: [number, number] = [s.ball.x, s.ball.y];
+        each(d, s, step(d, s), before, ball);
+      }
+    }
+  };
+
+  it('starts the half from the centre spot, each side in its own half', () => {
+    expect(sc.passage).toMatchObject({ startingOwner: 'kickoff', startClockSec: 45 * 60, clockRate: 4.5 });
+    const s = createMatch(base);
+    expect(s.restart).toMatchObject({ kind: 'kickoff', team: 'away' });
+    expect(s.ball).toMatchObject({ mode: 'dead', x: L / 2, y: W / 2 });
+    // Home defend x = 0. Nobody is over halfway, and the kicker stands on the ball.
+    for (let i = 0; i < 11; i++) expect(s.players[i]!.x, `home ${i}`).toBeLessThan(L / 2);
+    for (let i = 11; i < 22; i++) expect(s.players[i]!.x, `away ${i}`).toBeGreaterThan(L / 2);
+    const kicker = s.players[s.restart!.takerIdx]!;
+    expect(Math.hypot(kicker.x - L / 2, kicker.y - W / 2)).toBeLessThan(1.3);
+    expect(toFrame(base, s, 1).clockSec).toBe(45 * 60);
+    // Two seconds in, he has kicked off and the ball is in play with his side.
+    kickOff(s);
+    run2(base, s, 60);
+    expect(s.restart).toBeNull();
+    expect(s.possession).toBe('away');
+    expect(s.ball.mode).not.toBe('dead');
+  });
+
+  it('has corners, fouls, bookings and offsides, and remembers who is on a yellow card', () => {
+    const n = { corner: 0, foul: 0, offside: 0, setPiece: 0, cards: 0 };
+    let bookedAtTheEnd = 0;
+    playAll(12, (_d, s, ev) => {
+      for (const e of ev) {
+        if (e.type === 'corner') n.corner++;
+        else if (e.type === 'offside') n.offside++;
+        else if (e.type === 'setPiece') n.setPiece++;
+        else if (e.type === 'foul') {
+          n.foul++;
+          if (e.card) {
+            n.cards++;
+            // A foul is one side on the other, and the card goes to the man who committed it.
+            expect(s.booked).toContain(e.by);
+          }
+          expect(e.by < 11).not.toBe(e.on < 11);
+        } else if (e.type === 'finished') {
+          // Nobody is booked twice: a man on a yellow stays on his feet.
+          expect(new Set(s.booked).size).toBe(s.booked!.length);
+          bookedAtTheEnd += s.booked!.length;
+        }
+      }
+    });
+    // Twelve four-minute matches: a few of each a match, as in a real game (the realism report has the rates).
+    expect(n.corner).toBeGreaterThan(10);
+    expect(n.foul).toBeGreaterThan(25);
+    expect(n.offside).toBeGreaterThan(4);
+    expect(n.setPiece).toBeGreaterThan(5);
+    expect(n.cards).toBeGreaterThan(3);
+    expect(n.cards).toBeLessThan(n.foul * 0.4);
+    expect(bookedAtTheEnd).toBe(n.cards);
+  });
+
+  it('awards a corner or a free kick to the right side, and takes a corner from the flag', () => {
+    let corners = 0;
+    let pending: 'home' | 'away' | null = null;
+    playAll(8, (_d, s, ev, before, ball) => {
+      for (const e of ev) {
+        if (e.type === 'corner') {
+          expect(s.restart).toMatchObject({ kind: 'corner', team: e.team });
+          // At the goal line the side is attacking, on one touchline or the other.
+          expect(Math.abs(s.ball.x - (e.team === 'home' ? L : 0))).toBeLessThan(1);
+          expect(Math.min(s.ball.y, W - s.ball.y)).toBeLessThan(1);
+          pending = e.team;
+        }
+        if (e.type === 'foul' && !e.penalty) expect(s.restart).toMatchObject({ kind: 'freeKick', team: e.on < 11 ? 'home' : 'away' });
+        if (e.type === 'offside') expect(s.restart).toMatchObject({ kind: 'freeKick', team: e.player < 11 ? 'away' : 'home' });
+      }
+      // The corner is swung into the area: a lofted cross from the flag by the side that won it.
+      if (before?.kind === 'corner' && !s.restart) {
+        corners++;
+        expect(before.team).toBe(pending);
+        expect(Math.min(ball[1], W - ball[1])).toBeLessThan(1);
+        expect(s.ball).toMatchObject({ mode: 'flight', cross: true, lofted: true, setPiece: true });
+        expect(Math.abs(s.ball.destX - (before.team === 'home' ? L : 0))).toBeLessThan(14);
+        expect(ev.some((e) => e.type === 'pass' && e.cross && e.from === before.takerIdx)).toBe(true);
+      }
+    });
+    expect(corners).toBeGreaterThan(5);
+  });
+
+  it('moves the other side back ten yards from a free kick', () => {
+    let kicks = 0;
+    let clear = 0;
+    let offenderBack = 0;
+    let offender = -1;
+    playAll(40, (_d, s, ev, before, ball) => {
+      for (const e of ev) {
+        if (e.type === 'foul') offender = e.by;
+        if (e.type === 'offside') offender = e.player;
+      }
+      // An ordinary free kick (not one near goal, where both sides set up) has just been taken.
+      if (!(before?.kind === 'freeKick' && !before.setPiece && !s.restart)) return;
+      kicks++;
+      const base = before.team === 'home' ? 11 : 0;
+      let nearest = Infinity;
+      for (let i = base + 1; i < base + 11; i++) {
+        const p = s.players[i]!;
+        const d = Math.hypot(p.x - ball[0], p.y - ball[1]);
+        nearest = Math.min(nearest, d);
+        // Nobody stands over the ball: anyone closer than ten yards is on the move.
+        if (Math.hypot(p.vx, p.vy) < 1.5) expect(d, `player ${i} standing ${d.toFixed(1)} m from a free kick`).toBeGreaterThan(8);
+      }
+      if (nearest >= 8.5) clear++;
+      // And nobody at all is close when it is taken, moving or not.
+      expect(nearest, `someone ${nearest.toFixed(1)} m from a free kick as it is taken`).toBeGreaterThan(7.5);
+      // The man who gave it away has gone back.
+      const o = s.players[offender]!;
+      const d = Math.hypot(o.x - ball[0], o.y - ball[1]);
+      expect(d).toBeGreaterThan(7);
+      if (d >= 9) offenderBack++;
+    });
+    expect(kicks).toBeGreaterThan(80);
+    expect(offenderBack / kicks).toBeGreaterThan(0.9);
+    // Nearly always nobody at all is inside ten yards, give or take a stride.
+    expect(clear / kicks).toBeGreaterThan(0.95);
+  });
+
+  it('gives a penalty for a foul in the area: from the spot, with only the keeper to beat', () => {
+    let penalties = 0;
+    let taker = -1;
+    let waiting = false;
+    playAll(24, (_d, s, ev, before) => {
+      for (const e of ev) {
+        if (e.type === 'foul' && e.penalty) {
+          penalties++;
+          waiting = true;
+          const attacking = e.on < 11 ? 'home' : 'away';
+          // The foul was by a defender inside his own area.
+          const o = s.players[e.on]!;
+          expect(attacking === 'home' ? L - o.x : o.x).toBeLessThan(16.5);
+          expect(s.restart).toMatchObject({ kind: 'penalty', team: attacking });
+          expect(s.ball.mode).toBe('dead');
+          expect(Math.abs(s.ball.x - (attacking === 'home' ? L - 11 : 11))).toBeLessThan(0.01);
+          expect(s.ball.y).toBe(W / 2);
+          taker = s.restart!.takerIdx;
+          expect(ev.some((x) => x.type === 'setPiece' && x.kind === 'penalty' && x.taker === taker)).toBe(true);
+        }
+        if (e.type === 'shot' && waiting) {
+          // The next shot is the penalty itself.
+          waiting = false;
+          expect(before?.kind).toBe('penalty');
+          expect(e).toMatchObject({ by: taker, xg: 0.76, header: false });
+          expect(e.dist).toBeCloseTo(11, 0);
+          expect(e.outcome).not.toBe('blocked');
+          // Everyone else is out of the area when it is struck.
+          const attacking = taker < 11 ? 'home' : 'away';
+          for (let i = 0; i < 22; i++) {
+            if (i === taker || i === (attacking === 'home' ? 11 : 0)) continue;
+            const p = s.players[i]!;
+            const depth = attacking === 'home' ? L - p.x : p.x;
+            expect(depth > 16.5 || Math.abs(p.y - W / 2) > 20.16, `player ${i} is in the area`).toBe(true);
+          }
+        }
+      }
+    });
+    expect(penalties).toBeGreaterThanOrEqual(1);
+    expect(waiting).toBe(false);
+  });
+
+  it('lets a shot be blocked, pushed away or hit the post, and counts a goal only when the ball goes in', () => {
+    const shots: Record<string, number> = {};
+    const ends: Record<string, number> = {};
+    let goals = 0;
+    let scored = 0;
+    playAll(40, (d, s, ev) => {
+      for (const e of ev) {
+        if (e.type === 'shot') {
+          shots[e.outcome] = (shots[e.outcome] ?? 0) + 1;
+          expect(e.xg).toBeGreaterThan(0);
+          expect(e.xg).toBeLessThanOrEqual(0.76);
+          // Nobody blocks a header; a block needs a defender in the way of a shot.
+          if (e.header) expect(e.outcome).not.toBe('blocked');
+        } else if (e.type === 'shotEnd') ends[e.outcome] = (ends[e.outcome] ?? 0) + 1;
+        else if (e.type === 'goal') goals++;
+        else if (e.type === 'finished') scored += s.score.home + s.score.away - d.score.home - d.score.away;
+      }
+    });
+    const all = Object.values(shots).reduce((a, b) => a + b, 0);
+    expect(Object.keys(shots).sort()).toEqual(expect.arrayContaining(['blocked', 'goal', 'parry', 'save', 'wide']));
+    // Roughly a real match's mix: about a quarter blocked, about one in ten a goal.
+    expect(shots.blocked! / all).toBeGreaterThan(0.15);
+    expect(shots.blocked! / all).toBeLessThan(0.4);
+    expect(shots.goal! / all).toBeGreaterThan(0.04);
+    expect(shots.goal! / all).toBeLessThan(0.16);
+    // A goal is a shot that ended in the net: the three counts agree (a shot still in the air at the whistle never lands).
+    expect(ends.goal).toBe(goals);
+    expect(scored).toBe(goals);
+    expect(shots.goal! - goals).toBeGreaterThanOrEqual(0);
+    expect(shots.goal! - goals).toBeLessThanOrEqual(2);
   });
 });
 
@@ -274,16 +492,22 @@ describe('match engine', () => {
     applyInstruction(def, deep, DROP);
     let sumHigh = 0;
     let sumDeep = 0;
-    let n = 0;
+    let nHigh = 0;
+    let nDeep = 0;
     for (let i = 0; i < 6000; i++) {
       step(def, high);
       step(def, deep);
-      if (i > 200 && i % 20 === 0) {
+      if (i <= 200 || i % 20 !== 0) continue;
+      // Open play only: at a corner or a free kick everyone goes where the set piece puts them.
+      if (!high.restart) {
         sumHigh += backLineX(def, high, 'home');
+        nHigh++;
+      }
+      if (!deep.restart) {
         sumDeep += backLineX(def, deep, 'home');
-        n++;
+        nDeep++;
       }
     }
-    expect(sumHigh / n - sumDeep / n).toBeGreaterThan(5);
+    expect(sumHigh / nHigh - sumDeep / nDeep).toBeGreaterThan(5);
   });
 });

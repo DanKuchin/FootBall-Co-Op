@@ -30,6 +30,12 @@ export interface TeamStats {
   shotValues: number[];
   /** Times this side won the ball back in the opponent's half. */
   highRegains: number;
+  /** Set pieces and the referee. Absent from matches recorded before engine 5. */
+  corners?: number;
+  fouls?: number;
+  yellows?: number;
+  offsides?: number;
+  penalties?: number;
   /** Where the shots came from. */
   sources: Record<ShotSource, { shots: number; xg: number }>;
 }
@@ -100,6 +106,11 @@ const emptyTeam = (): TeamStats => ({
   noGoal: 1,
   shotValues: [],
   highRegains: 0,
+  corners: 0,
+  fouls: 0,
+  yellows: 0,
+  offsides: 0,
+  penalties: 0,
   sources: { behind: { shots: 0, xg: 0 }, press: { shots: 0, xg: 0 }, cross: { shots: 0, xg: 0 }, long: { shots: 0, xg: 0 }, other: { shots: 0, xg: 0 } },
 });
 
@@ -181,6 +192,20 @@ export function addEvent(stats: PassageStats, e: SimEvent): void {
     case 'goal':
       stats[e.team].goals++;
       break;
+    case 'corner':
+      stats[e.team].corners = (stats[e.team].corners ?? 0) + 1;
+      break;
+    case 'offside':
+      stats[side(e.player)].offsides = (stats[side(e.player)].offsides ?? 0) + 1;
+      break;
+    case 'foul': {
+      const t = stats[side(e.by)];
+      t.fouls = (t.fouls ?? 0) + 1;
+      if (e.card) t.yellows = (t.yellows ?? 0) + 1;
+      // A penalty is counted for the side that was given it.
+      if (e.penalty) stats[side(e.on)].penalties = (stats[side(e.on)].penalties ?? 0) + 1;
+      break;
+    }
     case 'aerial': {
       stats[side(e.won)].headersWon++;
       stats[side(e.lost)].headersLost++;

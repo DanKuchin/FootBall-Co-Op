@@ -117,9 +117,9 @@ export function standingView(sc: RescueScenario, club: ClubState, ours: string[]
   }
   return {
     objective: [
-      `Be outside the bottom three on Monday.`,
-      `Keep the supporters, who elected you, on your side.`,
-      `Have ${money(sc.standing.bankTargetK)} in the account for the bank by Monday.`,
+      `Stay out of the bottom three`,
+      `Keep the supporters`,
+      `${money(sc.standing.bankTargetK)} for the bank by Monday`,
     ],
     supporters: { trust: club.trust, mood: mood(club.trust), said: club.said.slice(-3) },
     bank: { cashK: club.cashK, targetK: sc.standing.bankTargetK, ok: bankOk, text: bankText },

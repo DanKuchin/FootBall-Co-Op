@@ -117,7 +117,7 @@ const check = (what, ok, detail = '') => {
   await other(recruiter).page.locator('[data-testid=station-recruitment] details summary').first().click();
   say(`${recruiter.name} shows ${other(recruiter).name} the scout's visit at the recruitment desk.`);
   await shot(other(recruiter), '05-shown-at-the-recruitment-desk.png');
-  check('a visitor reads another department\'s report at its desk, with its holder there', /scout will be at Saturday's match/.test(await other(recruiter).page.getByTestId('report-day-rec').innerText()));
+  check('a visitor reads another department\'s report at its desk, with its holder there', /watch Reyes on Saturday/.test(await other(recruiter).page.getByTestId('report-day-rec').innerText()));
 
   // And the other way round: the recruiter is shown something at one of the other's stations.
   const theirs = (await room(sam)).members.find((x) => x.name === other(recruiter).name).roles[0];

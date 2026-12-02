@@ -1,5 +1,6 @@
 import {
   formatClock,
+  money,
   type BallotView,
   type EvidenceCard,
   type LineupSlot,
@@ -54,13 +55,15 @@ export function Sway({ sway }: { sway?: string[] }) {
   );
 }
 
-/** What the board answers to: the table, the supporters and the bank. */
+/** What the board answers to: the supporters, the bank and the table. Numbers, not sentences. */
 export function Standing({ standing, compact = false }: { standing: StandingView; compact?: boolean }) {
   const last = standing.supporters.said.at(-1);
   const lit = Math.round(standing.supporters.trust / 10);
+  const us = standing.table.find((r) => r.us);
+  const short = standing.bank.targetK - standing.bank.cashK;
   return (
     <section className="panel standing" data-testid="standing">
-      <h3 className="plate">What you answer to</h3>
+      <h3 className="plate">You answer to</h3>
       {!compact && (
         <ol className="objective">
           {standing.objective.map((o) => (
@@ -70,38 +73,44 @@ export function Standing({ standing, compact = false }: { standing: StandingView
       )}
       <div className="judge">
         <p className="judge-name">
-          The supporters <em>{standing.supporters.mood}</em>
+          Supporters <em>{standing.supporters.mood}</em>
         </p>
         <div className="trust-bar" role="img" aria-label={`Supporters' trust ${standing.supporters.trust} out of 100`} data-testid="trust">
           {Array.from({ length: 10 }, (_, i) => (
             <i key={i} className={i < lit ? (standing.supporters.trust < 35 ? 'on low' : 'on') : ''} />
           ))}
         </div>
-        {last && (
+        {last && !compact && (
           <p className={`said ${last.delta < 0 ? 'down' : 'up'}`}>
             {last.delta < 0 ? '▼' : '▲'} "{last.text}"
           </p>
         )}
       </div>
       <div className="judge">
-        <p className="judge-name">
-          The bank <em>{standing.bank.ok ? 'satisfied' : 'waiting for its money'}</em>
+        <p className="judge-name" data-testid="bank" title={standing.bank.text}>
+          Bank{' '}
+          <em className={standing.bank.ok ? 'ok' : 'bad'}>
+            {money(standing.bank.cashK)} of {money(standing.bank.targetK)} {standing.bank.ok ? '✓' : `· ${money(short)} short`}
+          </em>
         </p>
-        <p className="small">{standing.bank.text}</p>
       </div>
       <div className="judge">
-        <p className="judge-name">The table</p>
-        <table className="league">
-          <tbody>
-            {standing.table.map((r) => (
-              <tr key={r.name} className={`${r.us ? 'us' : ''}${r.down ? ' down' : ''}`}>
-                <td>{r.pos}</td>
-                <td>{r.name}</td>
-                <td>{r.pts}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <details className="league-wrap">
+          <summary className="judge-name" data-testid="table-note">
+            Table <em className={us?.down ? 'bad' : 'ok'}>{us ? `${us.pos}th · ${us.pts} pts` : ''}</em>
+          </summary>
+          <table className="league">
+            <tbody>
+              {standing.table.map((r) => (
+                <tr key={r.name} className={`${r.us ? 'us' : ''}${r.down ? ' down' : ''}`}>
+                  <td>{r.pos}</td>
+                  <td>{r.name}</td>
+                  <td>{r.pts}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
         <p className="small">{standing.tableNote}</p>
       </div>
     </section>
@@ -123,19 +132,18 @@ export function Seats({ members, youId, ballot, seats = 4, where = false }: { me
                 {m.id === youId && <span className="you"> (you)</span>}
               </span>
               <span className="seat-note">
-                {!m.connected ? 'away' : m.roles.length ? m.roles.map((r) => ROLE_SHORT[r]).join(' + ') : 'no department yet'}
+                {!m.connected ? 'away' : m.roles.length ? m.roles.map((r) => ROLE_SHORT[r]).join(' + ') : 'no department'}
                 {where && m.connected && <em className="seat-where"> · {m.at ? SEAT_WHERE[m.at] : 'walking'}</em>}
               </span>
               {m.connected && m.mic !== 'off' && <i className={`mic ${m.mic}`} title={m.mic === 'on' ? 'Microphone on' : 'Muted'} />}
               {ballot && <VoteBadge ballot={ballot} memberId={m.id} />}
             </li>
-          ) : (
+          ) : i === members.length ? (
             <li key={`empty-${i}`} className="empty">
               <span className="chair" aria-hidden="true" />
-              <span className="seat-name">Empty seat</span>
-              <span className="seat-note">send the invite link</span>
+              <span className="seat-note">empty seat</span>
             </li>
-          ),
+          ) : null,
         )}
       </ul>
     </section>
@@ -248,8 +256,7 @@ export function BallotPaper({ ballot, members }: { ballot: BallotView; members: 
       </ul>
       {open ? (
         <p className="paper-note">
-          Needs {ballot.threshold} of {ballot.eligible.length} yes votes. If it does not pass, nothing changes. Votes are
-          final.
+          Needs {ballot.threshold} of {ballot.eligible.length}. Votes are final.
         </p>
       ) : (
         <>
@@ -269,18 +276,25 @@ export function BallotPaper({ ballot, members }: { ballot: BallotView; members: 
   );
 }
 
+/** The minutes: the latest line, and the rest for anyone who wants it. */
 export function Minutes({ log }: { log: LogEntry[] }) {
+  const latest = log.at(-1);
   return (
     <section className="panel log">
-      <h3 className="plate">Minutes</h3>
-      <ol>
-        {[...log].reverse().map((entry) => (
-          <li key={entry.seq} className={entry.kind}>
-            <time>{entry.stamp}</time>
-            <span>{entry.text}</span>
-          </li>
-        ))}
-      </ol>
+      <details>
+        <summary className="plate" data-testid="minutes">
+          Minutes ({log.length})
+        </summary>
+        <ol>
+          {[...log].reverse().map((entry) => (
+            <li key={entry.seq} className={entry.kind}>
+              <time>{entry.stamp}</time>
+              <span>{entry.text}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+      {latest && <p className="small latest">{latest.text}</p>}
     </section>
   );
 }
@@ -309,13 +323,13 @@ export function Report({
           if ((e.currentTarget as HTMLDetailsElement).open) connection.sendQuiet({ type: 'look', evidenceId: card.id });
         }}
       >
-        <summary>The evidence ({card.lines.length})</summary>
+        <summary>Numbers ({card.lines.length})</summary>
         <ul>
           {card.lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
-        <p className="basis">How solid: {card.basis}</p>
+        <p className="basis">{card.basis}</p>
       </details>
       {footer && <div className="report-actions">{footer}</div>}
     </article>

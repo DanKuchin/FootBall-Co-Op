@@ -195,15 +195,15 @@ export class PitchScene extends Phaser.Scene {
 
   addCallout(c: CalloutView): void {
     if (!this.ready || c.run !== this.lastRun) return;
-    if (c.kind === 'duel') {
-      // One of our centre-backs has just won or lost a header or a race: say so where it happened.
+    if (c.kind === 'duel' || c.kind === 'ref') {
+      // One of our centre-backs has just won or lost a duel, or the referee has blown: say so where it happened.
       const f = this.frames[this.frames.length - 1];
       if (!f || !c.text) return;
-      const at = this.proj.toScreen(f.players[c.player * 2]!, f.players[c.player * 2 + 1]!, 6);
+      const at = c.player >= 0 ? this.proj.toScreen(f.players[c.player * 2]!, f.players[c.player * 2 + 1]!, 6) : this.proj.toScreen(f.ball[0], f.ball[1], 6);
       this.banners.push({
-        lines: [{ text: pixelSafe(c.text, 40), scale: 1, color: c.good ? GOLD : BAD }],
+        lines: [{ text: pixelSafe(c.text, 40), scale: 1, color: c.kind === 'ref' ? CREAM : c.good ? GOLD : BAD }],
         startMs: this.time.now,
-        durMs: 2600,
+        durMs: c.kind === 'ref' ? 2200 : 2600,
         blink: false,
         x: at.x,
         y: at.y - 6,
@@ -232,7 +232,7 @@ export class PitchScene extends Phaser.Scene {
     const at = this.proj.toScreen(goalX + (goalX ? -9 : 9), W / 2, 5);
     this.banners.push({
       lines: [
-        { text: c.kind === 'save' ? 'SAVED' : 'OFF TARGET', scale: 2, color: CREAM },
+        { text: { save: 'SAVED', parry: 'PUSHED AWAY', post: 'OFF THE POST', blocked: 'BLOCKED', wide: 'OFF TARGET' }[c.kind] ?? 'OFF TARGET', scale: 2, color: CREAM },
         { text: name, scale: 1, color: CREAM },
       ],
       startMs: this.time.now,

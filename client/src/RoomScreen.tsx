@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { formatClock } from '@fc/shared';
+import { WATCH_MODES, formatClock, type WatchMode, type WatchView } from '@fc/shared';
 import { connection, type ConnState } from './connection';
 import { LobbyView } from './MeetingView';
 import { BoardroomView } from './room/BoardroomView';
@@ -164,7 +164,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
                 </ul>
               </div>
             )}
-            <p className="paper-kicker">The week, as the minutes have it</p>
+            <p className="paper-kicker">The week</p>
             <h3>
               {room.meta.results.join(' · ')}
             </h3>
@@ -173,9 +173,8 @@ export function RoomScreen({ state }: { state: ConnState }) {
                 <li key={line}>{line}</li>
               ))}
             </ol>
-            <p className="paper-note">
-              Saved. Come back to room {room.code} with the same browser and it will be here. Run {room.code} · {room.meta.scenario} v
-              {room.meta.scenarioVersion} · save format {room.meta.saveVersion} · engine {room.meta.engine}.
+            <p className="paper-note" title={`${room.meta.scenario} v${room.meta.scenarioVersion} · save format ${room.meta.saveVersion} · engine ${room.meta.engine}`}>
+              Saved as room {room.code}.
             </p>
           </section>
           <aside className="side">
@@ -190,6 +189,38 @@ export function RoomScreen({ state }: { state: ConnState }) {
 }
 
 /** Matchday: the TV, the live tactical vote, and the review that traces the result back to the board's decisions. */
+const WATCH_LABEL: Record<WatchMode, [string, string]> = {
+  full: ['Watch it', 'about 4½ min'],
+  highlights: ['Highlights', 'about 2½ min'],
+  result: ['Just the result', 'a few seconds'],
+};
+
+/** How to take the match: everyone picks, and the match is shown the way most picked. */
+function WatchPicker({ watch, online, compact }: { watch: WatchView; online: boolean; compact?: boolean }) {
+  return (
+    <div className={`watch${compact ? ' compact' : ''}`} data-testid="watch">
+      {!compact && <p className="eyebrow">How do you want this match? Most picks wins.</p>}
+      <div className="watch-row">
+        {WATCH_MODES.map((mode) => (
+          <button
+            key={mode}
+            className={`btn small watch-btn${watch.mode === mode ? ' on' : ''}${watch.mine === mode ? ' mine' : ''}`}
+            data-testid={`watch-${mode}`}
+            aria-pressed={watch.mine === mode}
+            disabled={!online}
+            title={`${WATCH_LABEL[mode][0]}: ${WATCH_LABEL[mode][1]}`}
+            onClick={() => connection.send({ type: 'watch', mode })}
+          >
+            <b>{WATCH_LABEL[mode][0]}</b>
+            {!compact && <small>{WATCH_LABEL[mode][1]}</small>}
+            <span className="watch-picks">{compact ? (watch.picks[mode].length ? watch.picks[mode].length : '') : watch.picks[mode].join(', ') || '—'}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactNode }) {
   const room = state.room!;
   const match = state.match!;
@@ -235,35 +266,27 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             {room.phase === 'matchday' && board.phase === 'pre' && (
               <div className="pitch-overlay">
                 <p className="eyebrow">
-                  {formatClock(board.clockSec)} · {match.endClockSec >= 90 * 60 ? `the last ${Math.max(1, Math.round((match.endClockSec - match.startClockSec) / 60))} minutes, to full time` : `a ${Math.max(1, Math.round((match.endClockSec - match.startClockSec) / 60))}-minute spell`}
+                  {match.endClockSec >= 90 * 60
+                    ? match.startClockSec <= 45 * 60
+                      ? 'Half-time · the second half to play'
+                      : `${formatClock(board.clockSec)} · to full time`
+                    : `${formatClock(board.clockSec)} · a short spell`}
                 </p>
                 <h2>
                   {match.home.name} {board.score[0]}–{board.score[1]} {match.away.name}
                 </h2>
                 <ul className="briefing">
                   <li>
-                    We are <b style={{ color: '#ff8fa3' }}>{match.home.name}</b>, attacking left to right.{' '}
-                    {room.fixture === 1
-                      ? 'Their keeper has the ball.'
-                      : `${match.away.name} will sit deep and leave two forwards on halfway. We have the ball.`}
+                    <b style={{ color: '#ff8fa3' }}>{match.home.shortName}</b> attack left to right. {room.fixture === 1 ? 'They press.' : 'They sit deep and break.'}
                   </li>
-                  {room.fixture === 2 && <li>Training this week: {room.training ?? 'no focus chosen'}.</li>}
-                  {changed.length ? (
-                    changed.map((s) => (
-                      <li key={s.name}>
-                        <b>{s.name}</b>: {s.note}
-                      </li>
-                    ))
-                  ) : (
-                    <li>The eleven is the one you inherited.</li>
-                  )}
-                  <li>
-                    {room.fixture === 1
-                      ? `${match.away.name} press our defenders when we build up. Once play starts, the board can vote to keep playing through them or go over them.`
-                      : 'The dashed line is our back four. Once play starts, the board can vote to push up and press or drop into a block.'}
-                  </li>
-                  <li>Click the pitch to point something out to the others.</li>
+                  {changed.map((s) => (
+                    <li key={s.name}>
+                      <b>{s.name}</b>: {s.note}
+                    </li>
+                  ))}
+                  {room.fixture === 2 && room.training && <li>Trained: {room.training}.</li>}
                 </ul>
+                <WatchPicker watch={room.watch} online={online} />
                 <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'kick_off' })}>
                   Kick off
                 </button>
@@ -275,7 +298,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 <h2>{review.headline}</h2>
                 <div className="review-cols">
                   <section>
-                    <p className="eyebrow">What the board decided</p>
+                    <p className="eyebrow">You decided</p>
                     <ol className="consequences">
                       {review.decided.map((c) => (
                         <li key={c}>{c}</li>
@@ -289,6 +312,28 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                         <li key={c}>{c}</li>
                       ))}
                     </ul>
+                    {review.backs.length > 0 && (
+                      <table className="numbers backs" data-testid="backs">
+                        <thead>
+                          <tr>
+                            <th />
+                            <th title="Headers won, of those he contested">Headers</th>
+                            <th title="Times the runner got there first, of balls played in behind on his side">Beaten in behind</th>
+                            <th title="Men running at him with the ball: stopped / went past">Stopped / passed</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {review.backs.map((b) => (
+                            <tr key={b.name}>
+                              <td>{b.name}</td>
+                              <td>{b.headers}</td>
+                              <td>{b.behind}</td>
+                              <td>{b.duels}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
                   </section>
                 </div>
                 {review.before.length > 0 && (
@@ -302,18 +347,18 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                   </section>
                 )}
                 {review.informed.length > 0 && (
-                  <section className="before" data-testid="informed">
-                    <p className="eyebrow">What was in front of the board when it picked the team</p>
+                  <details className="before" data-testid="informed">
+                    <summary className="eyebrow">What you had seen</summary>
                     <ul className="happened">
                       {review.informed.map((c) => (
                         <li key={c}>{c}</li>
                       ))}
                     </ul>
-                  </section>
+                  </details>
                 )}
                 {review.incidents.length > 0 && (
                   <div className="incidents">
-                    <p className="eyebrow">Watch it again and argue</p>
+                    <p className="eyebrow">Watch again</p>
                     {review.incidents.map((inc) => (
                       <button key={inc.clipId} className="btn small" disabled={!online} onClick={() => connection.send({ type: 'play_clip', clipId: inc.clipId })}>
                         {inc.clock} {inc.text}
@@ -321,40 +366,39 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                     ))}
                   </div>
                 )}
-                <table className="numbers">
-                  <thead>
-                    <tr>
-                      <th />
-                      <th>{match.home.shortName}</th>
-                      <th>{match.away.shortName}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {review.numbers.map((n) => (
-                      <tr key={n.label}>
-                        <td>{n.label}</td>
-                        <td>{n.ours}</td>
-                        <td>{n.theirs}</td>
+                <details className="numbers-wrap" data-testid="numbers">
+                  <summary className="eyebrow">Match numbers</summary>
+                  <table className="numbers">
+                    <thead>
+                      <tr>
+                        <th />
+                        <th>{match.home.shortName}</th>
+                        <th>{match.away.shortName}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="muted small">
-                  Left: what you decided. Right: how the football went. Whether a different vote would have changed it is
-                  yours to argue.
-                </p>
+                    </thead>
+                    <tbody>
+                      {review.numbers.map((n) => (
+                        <tr key={n.label}>
+                          <td>{n.label}</td>
+                          <td>{n.ours}</td>
+                          <td>{n.theirs}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
                 <div className="review-actions">
                   {review.next === 'clubday' ? (
                     <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
-                      On to Thursday: pick the team for Saturday
+                      On to Thursday
                     </button>
                   ) : (
                     <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
-                      On to Monday: an offer has come in
+                      On to Monday
                     </button>
                   )}
                   <button className="btn" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
-                    Play this match again
+                    Replay
                   </button>
                 </div>
               </div>
@@ -372,9 +416,10 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             </span>
             {board.phase === 'live' && board.speed > 1 && (
               <span className="skipping" data-testid="skipping" title="Nothing is happening near either goal, so the match is being shown quickly">
-                ▶▶ quiet spell
+                ▶▶
               </span>
             )}
+            {room.phase === 'matchday' && board.phase === 'live' && <WatchPicker watch={room.watch} online={online} compact />}
             <span className="key">
               <i className="k-line" style={{ borderLeftColor: match.home.kit.shirt }} /> our back line
             </span>
@@ -417,9 +462,9 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                     {o.label}
                     {o.active && <span className="tag">current plan</span>}
                   </p>
-                  <p className="small">{o.terms}</p>
+                  {!o.active && <p className="small">{o.terms}</p>}
                   {proposal && (
-                    <button className="btn wide" disabled={!online || !proposal.available} onClick={() => connection.send({ type: 'propose', actionId: proposal.actionId })}>
+                    <button className="btn wide" title={o.terms} disabled={!online || !proposal.available} onClick={() => connection.send({ type: 'propose', actionId: proposal.actionId })}>
                       Propose: {proposal.label}
                     </button>
                   )}
@@ -429,8 +474,8 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           </ul>
           <p className="muted small" data-testid="plan-source">
             {room.instruction.decidedBy
-              ? `Approved ${room.instruction.decidedBy.yes}–${room.instruction.decidedBy.no} at ${formatClock(room.instruction.decidedBy.clockSec)}, proposed by ${room.instruction.decidedBy.proposerName}.`
-              : 'The plan the team started with.'}
+              ? `${room.instruction.decidedBy.yes}–${room.instruction.decidedBy.no} at ${formatClock(room.instruction.decidedBy.clockSec)}, ${room.instruction.decidedBy.proposerName}.`
+              : ''}
           </p>
           {adjusting && (
             <p className="adjusting" data-testid="adjusting">
@@ -438,7 +483,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             </p>
           )}
           {blocked && <p className="muted small">{blocked}</p>}
-          {onlineCount < 2 && <p className="muted small">A vote needs at least two board members online.</p>}
+          {onlineCount < 2 && <p className="muted small">A vote needs two of you.</p>}
         </section>
 
         {room.ballot && <BallotPaper ballot={room.ballot} members={room.members} />}
@@ -454,13 +499,12 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             <h3 className="plate">The notebook</h3>
             {room.notebook.yours ? (
               <>
-                <p className="small">Recruitment's job today: note the moments the board should see again at the next meeting.</p>
                 <button className="btn wide" disabled={!online || board.phase !== 'live' || room.notebook.left === 0} onClick={() => connection.send({ type: 'mark' })}>
                   Note this moment ({room.notebook.left} left)
                 </button>
               </>
             ) : (
-              <p className="small muted">{room.notebook.keeper ? `${room.notebook.keeper} (recruitment) is keeping notes for the next meeting.` : 'Nobody is keeping notes.'}</p>
+              <p className="small muted">{room.notebook.keeper ? `${room.notebook.keeper} has the notebook.` : 'Nobody has the notebook.'}</p>
             )}
             {room.notebook.notes.length > 0 && <p className="small">Noted: {room.notebook.notes.join(', ')}</p>}
           </section>
@@ -470,7 +514,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           <section className="panel" data-testid="moments">
             <h3 className="plate">Moments</h3>
             <ul className="moments">
-              {[...room.moments].reverse().map((m, i) => (
+              {[...room.moments].reverse().slice(0, 4).map((m, i) => (
                 <li key={`${m.clock}-${i}`}>
                   <time>{m.clock}</time> {m.text}
                 </li>
@@ -479,30 +523,32 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           </section>
         )}
 
-        <Eleven lineup={room.lineup} title="Our defence today" />
+        <Eleven lineup={room.lineup} title="Our defence" />
 
         {room.promises.map((p) => (
           <article key={p.terms} className={`promise-card ${p.status}`} data-testid="promise">
-            <p className="report-dept">A promise {p.status === 'due' ? 'coming due' : p.status}</p>
+            <p className="report-dept">Promise {p.status === 'due' ? 'due' : p.status}</p>
             <h4>{p.terms}</h4>
-            <p>{p.detail}</p>
           </article>
         ))}
 
-        <section className="panel">
-          <h3 className="plate">How we got here</h3>
-          {room.decisions.length === 0 && <p className="muted small">The board took no votes in the meeting.</p>}
-          <ul className="decisions">
-            {room.decisions.map((d, i) => (
-              <li key={i} className={d.passed && !d.voided ? 'ok' : 'no'}>
-                <b>{d.label}</b>
-                <span>
-                  {d.passed ? (d.voided ? 'approved too late' : 'approved') : 'not approved'} {d.yes}–{d.no}, proposed by {d.proposer}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {room.decisions.length > 0 && (
+          <section className="panel">
+            <details>
+              <summary className="plate">Votes so far ({room.decisions.length})</summary>
+              <ul className="decisions">
+                {room.decisions.map((d, i) => (
+                  <li key={i} className={d.passed && !d.voided ? 'ok' : 'no'}>
+                    <b>{d.label}</b>
+                    <span>
+                      {d.passed ? (d.voided ? 'too late' : 'yes') : 'no'} {d.yes}–{d.no}, {d.proposer}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </section>
+        )}
 
         <Minutes log={room.log} />
       </aside>

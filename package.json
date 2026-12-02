@@ -16,6 +16,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p shared && tsc -p sim && tsc -p server && tsc -p client",
     "sim:balance": "tsx sim/scripts/balance.ts",
+    "sim:realism": "tsx sim/scripts/realism.ts",
     "demo:make": "tsx server/scripts/make-demo.ts",
     "host": "npm run build && npm start"
   },

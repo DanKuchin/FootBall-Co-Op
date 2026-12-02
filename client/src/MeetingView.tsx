@@ -28,10 +28,6 @@ export function LobbyView({ state }: { state: ConnState }) {
 
       <section className="departments">
         <h3 className="plate">Take a department</h3>
-        <p className="muted">
-          Each department gets its own reports. With fewer than four of you, the spare ones are shared out when the
-          meeting opens. Whatever you run, you have one vote.
-        </p>
         <div className="dept-grid">
           {room.roles.map((role) => {
             const holder = roleHolder(room.roles, room.members, role.id);
@@ -39,14 +35,14 @@ export function LobbyView({ state }: { state: ConnState }) {
             return (
               <article key={role.id} className={`dept${mine ? ' mine' : ''}${holder && !mine ? ' taken' : ''}`}>
                 <h4>{role.title}</h4>
-                <p className="dept-q">First question: {role.question}</p>
+                <p className="dept-q">{role.question}</p>
                 <div className="dept-foot">
                   {holder ? (
                     <span className="dept-holder">
                       <PixelAvatar seat={holder.seat} size={26} /> {mine ? 'Yours' : holder.name}
                     </span>
                   ) : (
-                    <span className="muted">Nobody yet</span>
+                    <span className="muted">Free</span>
                   )}
                   <button
                     className="btn small"
@@ -69,11 +65,7 @@ export function LobbyView({ state }: { state: ConnState }) {
         <VoiceBar room={room} youId={you.memberId} bell={false} />
         <section className="panel">
           <h3 className="plate">Ready?</h3>
-          <p>
-            {here < 2
-              ? 'You can look around alone, but every decision needs a vote of at least two. Send the invite link first.'
-              : `${here} of you are here. Opening the meeting starts the clock on the offer.`}
-          </p>
+          <p className="small">{here < 2 ? 'A vote needs two of you: send the invite link.' : 'This starts the clock.'}</p>
           <button className="btn primary wide" disabled={!online} onClick={() => connection.send({ type: 'open_meeting' })}>
             Open the meeting
           </button>
@@ -140,22 +132,19 @@ export function OwnView({ prefs, online }: { prefs: PreferencesView; online: boo
       : `${mine.pair ? (prefs.pairs.find((p) => p.a === mine.pair![0] && p.b === mine.pair![1])?.label ?? 'a pair') : 'no preference on the pair'}; ${TRAINING_CHOICES.find(([v]) => v === (mine.training ?? ''))![1].toLowerCase()} on training`;
   return (
     <section className="panel own-view" data-testid="own-view">
-      <h3 className="plate">Your own view first</h3>
+      <h3 className="plate">Your view first</h3>
       {mine && !editing ? (
         <>
           <p data-testid="own-view-lodged">
-            Lodged: <b>{label}</b>. Nobody sees this until the team sheet is in.
+            Lodged: <b>{label}</b>.
           </p>
           <button className="link" onClick={() => setEditing(true)}>
-            Change it (only until the board starts voting)
+            Change
           </button>
         </>
       ) : (
         <>
-          <p>
-            Before anyone talks: read your desk, then say who should play centre-back on Saturday and what we should
-            train. It is private and it binds nobody.
-          </p>
+          <p className="small">Private. Binds nobody.</p>
           <label className="field">
             <span>Centre-backs</span>
             <select aria-label="Centre-backs" value={pair} onChange={(e) => setPair(e.target.value)}>
@@ -182,14 +171,14 @@ export function OwnView({ prefs, online }: { prefs: PreferencesView; online: boo
           </button>
           {!mine && (
             <button className="btn wide" data-testid="no-preference" disabled={!online} onClick={pass}>
-              No preference: let the board talk
+              No preference
             </button>
           )}
         </>
       )}
       {prefs.waitingFor.length > 0 && (
         <p className="muted small" data-testid="own-view-deadline">
-          Voting opens when everyone here has answered (waiting for {prefs.waitingFor.join(' and ')}), or in {opensIn} seconds whatever happens.
+          Voting opens in {opensIn}s, or when {prefs.waitingFor.join(' and ')} answer{prefs.waitingFor.length === 1 ? 's' : ''}.
         </p>
       )}
     </section>

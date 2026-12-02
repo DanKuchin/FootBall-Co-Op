@@ -172,7 +172,7 @@ describe('what you can do depends on where you stand', () => {
     pass('meeting.close'); // calling the deadline is a real decision, and stays a vote
     expect(room.phase).toBe('aftermath');
     let view = room.view(clock.now, ana!.id);
-    expect(view.gate).toEqual({ label: 'Go to the match', note: 'Any offer still open is left behind. The eleven is set from the decisions made so far.' });
+    expect(view.gate).toEqual({ label: 'Go to the match', note: 'Open offers are left behind.' });
     expect(view.proposals.some((p) => p.actionId === 'meeting.close')).toBe(false);
     room.handle(ana!.id, { type: 'ready', ready: true }, clock.now);
     view = room.view(clock.now, ben!.id);

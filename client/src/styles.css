@@ -2110,3 +2110,100 @@ select {
 .judges li.bad {
   border-left-color: var(--no);
 }
+
+/* How to take the match: three picks, the most picked one lit. */
+.watch {
+  margin: 10px 0 12px;
+}
+.watch-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.watch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 120px;
+  opacity: 0.75;
+}
+.watch-btn small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.watch-btn .watch-picks {
+  font-size: 11px;
+  min-height: 13px;
+}
+.watch-btn.mine {
+  opacity: 1;
+  outline: 2px solid #f0e9d2;
+  outline-offset: 1px;
+}
+.watch-btn.on {
+  opacity: 1;
+  background: #d9a441;
+  color: #1c1410;
+  border-color: #1c1410;
+}
+.watch.compact {
+  margin: 0 0 0 auto;
+}
+.watch.compact .watch-row {
+  gap: 4px;
+}
+.watch.compact .watch-btn {
+  flex-direction: row;
+  min-width: 0;
+  gap: 5px;
+  padding: 2px 7px;
+}
+
+/* Less to read: things that used to be paragraphs are now a summary line you can open. */
+details > summary.plate,
+details > summary.eyebrow,
+details > summary.judge-name {
+  cursor: pointer;
+  list-style: none;
+}
+details > summary.plate::after,
+details > summary.eyebrow::after,
+details > summary.judge-name::after {
+  content: ' ▸';
+  opacity: 0.7;
+}
+details[open] > summary.plate::after,
+details[open] > summary.eyebrow::after,
+details[open] > summary.judge-name::after {
+  content: ' ▾';
+}
+.panel.log .latest {
+  margin: 6px 0 0;
+  opacity: 0.85;
+}
+.more-reports > summary {
+  cursor: pointer;
+  margin: 8px 0;
+  color: #d9a441;
+}
+.judge em.ok {
+  color: #7bd88f;
+}
+.judge em.bad {
+  color: #ff8f8f;
+}
+.numbers.backs {
+  margin-top: 8px;
+}
+.numbers.backs th {
+  font-weight: normal;
+  opacity: 0.8;
+}
+.numbers-wrap {
+  margin: 8px 0;
+}
+.objective li {
+  margin: 0;
+}

@@ -54,8 +54,8 @@ export interface PassageDef {
   clockRate?: number;
   score: { home: number; away: number };
   startingPossession: TeamId;
-  /** Who has the ball when the passage opens. Defaults to a central midfielder. */
-  startingOwner?: 'midfield' | 'keeper';
+  /** Who has the ball when the passage opens. Defaults to a central midfielder. 'kickoff' starts from the centre spot. */
+  startingOwner?: 'midfield' | 'keeper' | 'kickoff';
   home: TeamDef;
   away: TeamDef;
 }
@@ -76,7 +76,11 @@ export interface PlayerState {
   dist: number;
 }
 
-export type ShotOutcome = 'goal' | 'save' | 'wide';
+/**
+ * save: the keeper holds it. parry: he pushes it away, behind for a corner or back into play.
+ * blocked: a defender got in the way. post: off the woodwork. wide: off target.
+ */
+export type ShotOutcome = 'goal' | 'save' | 'parry' | 'wide' | 'post' | 'blocked';
 
 export interface BallState {
   x: number;
@@ -101,6 +105,8 @@ export interface BallState {
   markerIdx: number;
   /** The header for this lofted ball has already been contested. */
   aerialDone: boolean;
+  /** The ball in flight was delivered from a corner or a free kick: everyone is set and marked. */
+  setPiece?: boolean;
   shot: ShotOutcome | null;
   /** This player cannot collect the ball before noTouchUntilTick (he just released it). */
   noTouchIdx: number;
@@ -108,10 +114,12 @@ export interface BallState {
 }
 
 export interface RestartState {
-  kind: 'kickoff' | 'goalKick' | 'throwIn';
+  kind: 'kickoff' | 'goalKick' | 'throwIn' | 'corner' | 'freeKick' | 'penalty';
   team: TeamId;
   takerIdx: number;
   readyTick: number;
+  /** A free kick close enough to goal that both sides set up for it: 'cross' into the area, or a 'shot'. */
+  setPiece?: 'cross' | 'shot';
 }
 
 /**
@@ -143,6 +151,8 @@ export interface MatchState {
   reactFromTick: number;
   /** Ids of instructions already applied; applying one twice is a no-op. */
   appliedInstructionIds: string[];
+  /** Players (0..21) who have been shown a yellow card. */
+  booked?: number[];
 }
 
 export type TurnoverCause = 'interception' | 'tackle' | 'loose' | 'save' | 'restart';
@@ -158,6 +168,13 @@ export type SimEvent =
   /** `from` is whoever touched the ball last before it changed sides (-1 if nobody had). */
   | { type: 'turnover'; tick: number; to: TeamId; by: number; from: number; via: TurnoverCause; high: boolean }
   | { type: 'adopted'; tick: number; player: number; lineHeight: LineHeight }
+  /** `by` fouled `on`. A foul in the defending side's own area is a penalty. */
+  | { type: 'foul'; tick: number; by: number; on: number; card: 'yellow' | null; penalty: boolean }
+  /** `player` was flagged offside from `from`'s pass. */
+  | { type: 'offside'; tick: number; player: number; from: number }
+  | { type: 'corner'; tick: number; team: TeamId }
+  /** A free kick near goal or a penalty is about to be taken by `taker`. */
+  | { type: 'setPiece'; tick: number; team: TeamId; kind: 'freeKick' | 'penalty'; taker: number }
   | { type: 'finished'; tick: number };
 
 export type SimInstruction =

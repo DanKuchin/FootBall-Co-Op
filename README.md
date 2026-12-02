@@ -45,6 +45,7 @@ reports.
 | `npm run typecheck` | Type-check every package |
 | `npm run host` | Build the client and serve everything from one port (`PORT`, default 8787) |
 | `npm run sim:balance` | Developer tool: play both fixtures with every back pair, plan and training focus on paired seeds, and write `docs/balance-report.md` (scoring and conceding apart, results from a given scoreline, paired intervals) |
+| `npm run sim:realism` | Developer tool: play both fixtures many times and set what a match contains (goals, shots, corners, fouls, cards, offsides, penalties) beside what a real second half contains; writes `docs/realism-report.md` |
 
 Saves are written to `data/saves.db` (set `DATA_DIR` to move it). A room comes
 back from its save when a member returns after a server restart.
@@ -54,9 +55,9 @@ back from its save when a member returns after a server restart.
 in `server/test/fixtures/` and every later version must keep opening them.
 
 **The Thursday demo.** "Or start on Thursday" on the first screen opens a room
-from a week saved straight after Tuesday's match (`scenario/demos/`): a 2–3
-defeat in which the captain won most of his headers and one of Castleton's
-goals came from a ball in behind on his partner's side. A new board takes the chairs, is dealt the departments, and
+from a week saved straight after Tuesday's match (`scenario/demos/`): a 2–2
+draw in which Castleton's goal came from a pass cut out in our own half and
+a runner got in behind on the captain's partner's side. A new board takes the chairs, is dealt the departments, and
 has about ten minutes: look at the clip, read the physio, remember the promise,
 pick Saturday's centre-backs and training, and watch the start of the match.
 `npm run demo:make` regenerates the save (needed whenever the match engine's
@@ -81,8 +82,8 @@ done yet.
 
 For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
 the meeting, the spells and the club day, for example
-`FC_PASSAGE_SEC=60 npm run dev` (a short spell ends on "the passage has
-ended", not on the final whistle). `FC_SEED_TUESDAY` and `FC_SEED_SATURDAY` play
+`FC_PASSAGE_SEC=60 npm run dev` (a short spell stops after a minute of
+football, not on the final whistle). `FC_SEED_TUESDAY` and `FC_SEED_SATURDAY` play
 a match nobody has seen before, for blind tests.
 
 For a private deployment, run `npm run build` and `npm start` behind any HTTPS
@@ -124,27 +125,32 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    really wanted to buy from gives its answer, which is not known before.
    Moving on is a ready check, not a vote: when everyone present has pressed
    "Ready", the board goes to the match.
-4. **Tuesday's match.** The last half hour, 60:00 to the final whistle, from
-   1–1. It is ten minutes of simulated football shown in about four: at full
-   speed whenever a side has the ball near the other's goal, a shot is in
-   the air or a vote is open, and wound on (marked "▶▶ quiet spell") in
-   between. The eleven follows from the decisions. Castleton
+4. **Tuesday's match.** The second half, from 1–1 at half-time to the final
+   whistle. Before kick-off, and at any time during the match, each member
+   picks how to take it:
+   - *Watch it* (about four and a half minutes): full speed whenever a side
+     has the ball near the other's goal, a shot is in the air, a set piece is
+     being taken or a vote is open; wound on in between.
+   - *Highlights* (about two and a half minutes): only what happens in and
+     around the penalty areas at full speed.
+   - *Just the result* (a couple of seconds): the match is played out at
+     once and the board goes straight to the review.
+
+   The match is shown the way most of those present picked; a tie goes to
+   the way that shows more. It is the same football whichever way it is
+   taken. The eleven follows from the decisions. Castleton
    press our defenders when we build up, and the live vote is how to get out:
    *play through the press* (keep the ball when it works, lose it near our own
    goal when it does not) or *go over the press* (skip it, and fight for the
-   header and what drops). The panel beside the TV shows both plans, one
-   sentence on what each changes, and which is in force. Anyone can point at
-   the pitch.
-5. **The review.** One column is what the votes caused (who was sold, who
-   played, what was instructed, and who proposed it). The other is what then
-   happened: how each goal came ("scored from a ball played in behind. Just
-   before it: Sarr got in behind on Brennan's side. We were playing through
-   their press."), each centre-back's headers, races and the times a forward
-   ran at him with the ball, and, if the board changed the plan, the counts
-   before the change and after it. It says what preceded what; it does not
-   say what a different vote would have done. The result, the table and the
-   supporters' reaction are beside it. Up to six key moments, goals first,
-   can be put back on the TV for everyone.
+   header and what drops). Anyone can point at the pitch.
+5. **The review.** On the left, what the board decided, one short line each
+   ("Sold Hallam (3–1, Ana)."). On the right, one line per goal ("62:35 Brandt
+   (CAS) · Brandt cut out Brennan's pass in our half · we were playing
+   short"), what the live vote did either side of itself, and the two
+   centre-backs as counts: headers won, times beaten in behind, men stopped
+   and men who went past. It says what led to what; it does not say what a
+   different vote would have done. Key moments can be put back on the TV; the
+   match numbers (shots, corners, fouls, cards, offsides) open underneath.
 6. **Thursday.** The eleven, the money and any promise carry over. Each
    department has one short item at its station, and Tuesday's moments can be
    put back on the TV. Recruitment's item is business of its own: if the board
@@ -166,7 +172,7 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    is idle or has dropped out holds nobody up. Nobody sees another member's
    view until the team sheet is in; the final review then sets each view
    against what the board did.
-7. **Saturday.** The last half hour again, from 0–0, with a banner in the
+7. **Saturday.** The second half again, from 0–0, with a banner in the
    stand that depends on what the supporters think of the board by then.
    Northgate sit deep and leave two quick forwards on halfway.
    Pace at the back and where the line stands when we lose the ball matter far
@@ -255,13 +261,16 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
 
 ## Watching the match
 
-A match is ten minutes of football presented as 60:00 to 90:00. The server
-decides the speed tick by tick: real time when the side with the ball is
-within 23 m of the other's goal, when a shot is in flight, just after a
-captioned moment, while a vote is open, at a kick-off, and for the first few
-and last twelve seconds; three times real time while a side builds near its
-own goal; six times elsewhere. A match takes about four to four and a half
-minutes to watch and has about two goals in it.
+A match is ten minutes of simulated football presented as the second half,
+45:00 to 90:00, starting from a kick-off. It has about a real half's goals,
+shots, corners, fouls, cards and offsides in it (`docs/realism-report.md`
+has the comparison); the passing in between is compressed, as in a
+highlights programme. The server decides the speed tick by tick, by the way
+the board has chosen to take the match.
+
+The referee's decisions are captioned where they happen: corner, free kick,
+offside, yellow card, penalty. A shot is a goal, held, pushed away, blocked,
+off the post or off target, and says which.
 
 Our two centre-backs carry their names on the pitch. Each header or race they
 win or lose, each ball lost in our own half to a press, and each header our
@@ -276,28 +285,35 @@ to be about space a full-back had left.
 ## What the football models
 
 Shape by line height, pressing, tackles, passes to feet, balls in behind,
-long balls and crosses with contested headers, shots, and simple restarts.
+long balls and crosses with contested headers, clearances, and shots that
+are scored, held, parried, blocked, hit the woodwork or miss. The laws:
+kick-offs, throw-ins, goal kicks, corners, fouls and free kicks with the
+defenders ten yards back, penalties, yellow cards (a booked player dives in
+less), and offside flags for a team-mate caught a stride beyond the last
+defender or a runner who goes too soon.
+
 A high line commits the full-backs forward and presses to win the ball back
 early: that is where its extra chances come from, and what a deep line or a
 week of rest-defence training gives up. `docs/balance-report.md` has the
-numbers. Tactical tuning is frozen at match engine 4 for the boardroom milestone. A centre-back's pace, heading and organisation each change something you can
-see and count, including how often a ball is played in behind on his side
-and how often the runner gets there first. A counter-attacking opponent keeps
-its forwards on halfway. A pressing opponent steps its whole block up while we
-build in our own half and bites harder in the tackle; midfielders the ball
-has gone past are slow to get back. Everyone who played on Tuesday carries a
-little of it into Saturday, older legs more; a recovery week gives most of it
-back. A goalkeeper holding the ball in his own area cannot be tackled. There
-are no fouls, corners or
-substitutions, and offside is handled by players not passing to a teammate in
-an offside position.
+numbers. A centre-back's pace, heading and organisation each change something
+you can see and count, including how often a ball is played in behind on his
+side and how often the runner gets there first. A counter-attacking opponent
+keeps its forwards on halfway, at corners too. A pressing opponent steps its
+whole block up while we build in our own half and bites harder in the
+tackle. Everyone who played on Tuesday carries a little of it into Saturday,
+older legs more; a recovery week gives most of it back.
+
+Not modelled: red cards, substitutions, injuries, stoppage time, advantage,
+and the first half.
 
 ## Playtest script
 
 `playtest/four-friends.cjs` plays the whole week as four people on four screen
 sizes, including a newcomer who never picks a department and someone who
 arrives mid-meeting and later refreshes. It is the regression check: run it
-against `FC_PASSAGE_SEC=60 npm run dev` and it takes about four minutes.
+against `FC_PASSAGE_SEC=60 npm run dev` and it takes about two minutes. It
+also counts the words each person has in front of them at each stop, which
+is how the reading on every screen is kept down.
 
 ```bash
 node playtest/four-friends.cjs
@@ -353,23 +369,19 @@ Playwright is not installed by `npm install`.
 
 ## Not built yet
 
-- Selection beyond the two centre-back places, substitutions, and a calendar
-  beyond this week.
+- Selection beyond the two centre-back places, substitutions, red cards, and
+  a calendar beyond this week.
 - Anything after Monday: the player's standing is saved for later decisions
   but nothing reads it yet.
 - Voice on real devices: echo, headsets, phones, strict networks (TURN) and
   what four people talking at once in one channel is like have not been tried.
   There is no push-to-talk and no per-person volume.
-- Anything in the room beyond walking to a station: no sitting, no emotes, no
-  pointing at things in the room.
-- Private replay tools for the analyst beyond the two authored clip searches.
 - Sound: no crowd, no whistle, no chime for a goal. Only the bell and voices.
 - A second decision inside each match, and something only each department
   can do during one (recruitment has the notebook; the others watch).
 - A different match each sitting: the two fixtures use the same seeds every
-  time unless the server is started with others, and nothing is kept from one
-  week to the next.
+  time unless the server is started with others.
 - Votes revealed together: a ballot shows each vote as it is cast.
 
-`reports/Football management game design.md` is the research these last four
-come from, with what it found the build had too much of and too little of.
+`reports/Football management game design.md` is the research the last four
+come from.

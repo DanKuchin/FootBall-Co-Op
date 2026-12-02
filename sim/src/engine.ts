@@ -11,6 +11,7 @@ import type {
   PassageDef,
   PlayerDef,
   PlayerState,
+  RestartState,
   ShotOutcome,
   SimEvent,
   TurnoverCause,
@@ -28,7 +29,7 @@ export const DT = 1 / TICKS_PER_SECOND;
  * Bump when a change makes the same seed play out differently. A match
  * recorded under another version can still be reported on, but not replayed.
  */
-export const ENGINE_VERSION = 4;
+export const ENGINE_VERSION = 5;
 const secs = (s: number) => Math.round(s * TICKS_PER_SECOND);
 
 interface LineParams {
@@ -64,6 +65,13 @@ export const LINE_PARAMS: Record<LineHeight, LineParams> = {
  * Tighter on the short pass; more grass behind the midfield for whoever plays through it.
  */
 export const PRESS = { from: 54, line: 2, mid: 10, beatenEffort: 0.45, bite: 1.05 };
+
+/**
+ * The laws of the game, as rates. A challenge is a foul `open` of the time (`box` in the tackler's own
+ * area, where defenders are careful); a foul brings a yellow card `card` of the time, and a booked
+ * player dives in half as often. `challenge` scales how often a man close to the ball goes for it.
+ */
+export const LAWS = { open: 0.44, box: 0.036, card: 0.22, aerial: 0.05, challenge: 1.9 };
 
 export const teamOf = (idx: number): TeamId => (idx < 11 ? 'home' : 'away');
 const other = (t: TeamId): TeamId => (t === 'home' ? 'away' : 'home');
@@ -135,6 +143,23 @@ function laneClearance(
     if (t < tMin || t > tMax) continue;
     const d = dist(p.x, p.y, x0 + dx * t, y0 + dy * t);
     if (d < best) best = d;
+  }
+  return best;
+}
+
+/** The outfield opponent nearest the line of a shot, and how near: he is the one who might block it. */
+function nearestBlocker(s: MatchState, team: TeamId, x0: number, y0: number, x1: number, y1: number): { idx: number; d: number; t: number } {
+  const o = teamStart(other(team));
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len2 = dx * dx + dy * dy || 1;
+  let best = { idx: -1, d: Infinity, t: 0 };
+  for (let i = o + 1; i < o + 11; i++) {
+    const p = s.players[i]!;
+    const t = ((p.x - x0) * dx + (p.y - y0) * dy) / len2;
+    if (t < 0.03 || t > 0.85) continue;
+    const d = dist(p.x, p.y, x0 + dx * t, y0 + dy * t);
+    if (d < best.d) best = { idx: i, d, t };
   }
   return best;
 }
@@ -218,6 +243,7 @@ export function createMatch(def: PassageDef): MatchState {
     zoneLevel: 0,
     reactFromTick: 0,
     appliedInstructionIds: [],
+    booked: [],
   };
 
   // The passage opens with the starting team's deepest midfielder on the ball,
@@ -250,7 +276,55 @@ export function createMatch(def: PassageDef): MatchState {
   }
   players[owner]!.x = s.ball.x;
   players[owner]!.y = s.ball.y;
+  if (def.startingOwner === 'kickoff') {
+    // The half starts from the centre spot, each side in its own half.
+    deadBall(s, 'kickoff', t, L / 2, W / 2, centreForward(def, t), 1.5);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < 22; i++) {
+        const tgt = shapeTarget(def, s, i);
+        players[i]!.x = tgt.x;
+        players[i]!.y = tgt.y;
+      }
+    }
+    const k = players[s.restart!.takerIdx]!;
+    k.x = L / 2 + (t === 'home' ? -0.6 : 0.6);
+    k.y = W / 2;
+  }
   return s;
+}
+
+/** The forward nearest the middle: he kicks off and takes the penalties. */
+function centreForward(def: PassageDef, team: TeamId): number {
+  const base = teamStart(team);
+  let best = base + 10;
+  let bestOff = Infinity;
+  for (let i = base + 1; i < base + 11; i++) {
+    const d = playerDef(def, i);
+    if (d.line !== 'fwd') continue;
+    const off = Math.abs(d.y - W / 2);
+    if (off < bestOff) {
+      bestOff = off;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** The midfielder nearest the middle: he takes the free kicks. */
+function setPieceTaker(def: PassageDef, team: TeamId): number {
+  const base = teamStart(team);
+  let best = base + 5;
+  let bestOff = Infinity;
+  for (let i = base + 1; i < base + 11; i++) {
+    const d = playerDef(def, i);
+    if (d.line !== 'mid') continue;
+    const off = Math.abs(d.y - W / 2);
+    if (off < bestOff) {
+      bestOff = off;
+      best = i;
+    }
+  }
+  return best;
 }
 
 export function kickOff(s: MatchState): boolean {
@@ -308,7 +382,7 @@ export function step(def: PassageDef, s: MatchState): SimEvent[] {
   }
 
   if (s.restart) {
-    updateRestart(s, ev);
+    updateRestart(def, s, ev);
   } else {
     updateBall(def, s, ev);
     if (s.ball.mode === 'owned') tryTackles(def, s, ev);
@@ -376,13 +450,14 @@ function give(s: MatchState, idx: number, ev: SimEvent[], via: TurnoverCause, im
   b.lofted = false;
   b.through = false;
   b.cross = false;
+  b.setPiece = false;
   b.noTouchIdx = -1;
   s.players[idx]!.immuneUntilTick = s.tick + secs(immuneSecs);
   const isKeeper = idx === gkOf(team);
   s.decisionAtTick = s.tick + secs((isKeeper ? 2.2 : 1.0) + rnd(s) * 1.8);
 }
 
-function deadBall(s: MatchState, kind: 'kickoff' | 'goalKick' | 'throwIn', team: TeamId, x: number, y: number, takerIdx: number, delaySecs: number): void {
+function deadBall(s: MatchState, kind: RestartState['kind'], team: TeamId, x: number, y: number, takerIdx: number, delaySecs: number): void {
   const b = s.ball;
   b.mode = 'dead';
   b.ownerIdx = -1;
@@ -392,10 +467,64 @@ function deadBall(s: MatchState, kind: 'kickoff' | 'goalKick' | 'throwIn', team:
   b.y = y;
   b.vx = 0;
   b.vy = 0;
+  b.lofted = false;
+  b.through = false;
+  b.cross = false;
+  b.setPiece = false;
   s.possession = team;
   s.zoneLevel = 0;
   s.pressers = [-1, -1];
   s.restart = { kind, team, takerIdx, readyTick: s.tick + secs(delaySecs) };
+}
+
+/** A corner to `team`, from the side the ball went out on. The wide midfielder on that side takes it. */
+function corner(def: PassageDef, s: MatchState, ev: SimEvent[], team: TeamId, y: number): void {
+  const cy = y < W / 2 ? 0.4 : W - 0.4;
+  const base = teamStart(team);
+  let taker = base + 5;
+  let bd = Infinity;
+  for (let i = base + 1; i < base + 11; i++) {
+    const d = playerDef(def, i);
+    if (d.line !== 'mid') continue;
+    const off = Math.abs(ly(team, d.y) - cy);
+    if (off < bd) {
+      bd = off;
+      taker = i;
+    }
+  }
+  deadBall(s, 'corner', team, lx(team, L - 0.4), cy, taker, 7);
+  ev.push({ type: 'corner', tick: s.tick, team });
+}
+
+/** A free kick to `team` where the offence happened. Near enough to goal, both sides set up for it. */
+function freeKick(def: PassageDef, s: MatchState, ev: SimEvent[], team: TeamId, x: number, y: number, fouled: number): void {
+  const cx = lx(team, x);
+  const d = dist(cx, ly(team, y), L, W / 2);
+  const setPiece = cx > L - 40 ? (d < 27 && Math.abs(y - W / 2) < 13 ? 'shot' : 'cross') : undefined;
+  const taker = setPiece ? setPieceTaker(def, team) : fouled;
+  deadBall(s, 'freeKick', team, clamp(x, 1, L - 1), clamp(y, 1, W - 1), taker, setPiece ? 6 : 2.5);
+  if (setPiece) {
+    s.restart!.setPiece = setPiece;
+    ev.push({ type: 'setPiece', tick: s.tick, team, kind: 'freeKick', taker });
+  }
+}
+
+/** `by` has fouled `on`: a card sometimes, then a free kick, or a penalty in his own area. */
+function foul(def: PassageDef, s: MatchState, ev: SimEvent[], by: number, on: number, allowPenalty: boolean): void {
+  const booked = (s.booked ??= []);
+  const card = !booked.includes(by) && rnd(s) < LAWS.card ? 'yellow' : null;
+  if (card) booked.push(by);
+  const team = teamOf(on);
+  const o = s.players[on]!;
+  const penalty = allowPenalty && inOwnBox(teamOf(by), o.x, o.y);
+  ev.push({ type: 'foul', tick: s.tick, by, on, card, penalty });
+  if (penalty) {
+    const taker = centreForward(def, team);
+    deadBall(s, 'penalty', team, lx(team, L - 11), W / 2, taker, 6);
+    ev.push({ type: 'setPiece', tick: s.tick, team, kind: 'penalty', taker });
+  } else {
+    freeKick(def, s, ev, team, o.x, o.y, on);
+  }
 }
 
 function nearestOutfield(s: MatchState, team: TeamId, x: number, y: number): number {
@@ -417,14 +546,81 @@ function goalKick(s: MatchState, team: TeamId): void {
   deadBall(s, 'goalKick', team, lx(team, 5.5), W / 2 + side, gkOf(team), 3);
 }
 
-function updateRestart(s: MatchState, ev: SimEvent[]): void {
+function updateRestart(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const r = s.restart!;
   const taker = s.players[r.takerIdx]!;
   const there = dist(taker.x, taker.y, s.ball.x, s.ball.y) < 1.3;
   if (s.tick >= r.readyTick && (there || s.tick >= r.readyTick + secs(8))) {
     s.restart = null;
+    if (r.kind === 'penalty' || r.setPiece === 'shot') {
+      // Struck from where the ball is. A penalty has only the keeper to beat; a free kick has a wall as well.
+      taker.x = s.ball.x;
+      taker.y = s.ball.y;
+      s.ball.lastTouchIdx = r.takerIdx;
+      s.possession = r.team;
+      if (r.kind === 'penalty') strike(s, ev, r.takerIdx, 0.76, 25, false, 'penalty');
+      else strike(s, ev, r.takerIdx, 0.065, 24, false, 'wall');
+      return;
+    }
+    if (r.kind === 'corner' || r.setPiece === 'cross') {
+      deliver(def, s, ev, r);
+      return;
+    }
     give(s, r.takerIdx, ev, 'restart', 1.5);
   }
+}
+
+/** Swing a corner or a wide free kick into the area for someone to attack. */
+function deliver(def: PassageDef, s: MatchState, ev: SimEvent[], r: RestartState): void {
+  const team = r.team;
+  const base = teamStart(team);
+  const b = s.ball;
+  // Whoever is waiting in the area, the better headers of the ball more often.
+  let mate = -1;
+  let total = 0;
+  const weights: Array<[number, number]> = [];
+  for (let i = base + 1; i < base + 11; i++) {
+    if (i === r.takerIdx) continue;
+    const q = s.players[i]!;
+    if (lx(team, q.x) < L - 19 || Math.abs(q.y - W / 2) > 17) continue;
+    const w = 0.3 + aerialOf(def, i);
+    weights.push([i, w]);
+    total += w;
+  }
+  let pick = rnd(s) * total;
+  for (const [i, w] of weights) {
+    pick -= w;
+    if (pick <= 0) {
+      mate = i;
+      break;
+    }
+  }
+  const q = mate >= 0 ? s.players[mate]! : null;
+  const tx = lx(team, clamp((q ? lx(team, q.x) : L - 9) + (rnd(s) - 0.5) * 5, L - 13, L - 4.5));
+  const ty = clamp((q ? q.y : W / 2) + (rnd(s) - 0.5) * 6, W / 2 - 14, W / 2 + 14);
+  const d = Math.max(0.5, dist(b.x, b.y, tx, ty));
+  const speed = 19;
+  s.possession = team;
+  b.mode = 'flight';
+  b.ownerIdx = -1;
+  b.lastTouchIdx = r.takerIdx;
+  b.startTick = s.tick;
+  b.noTouchIdx = r.takerIdx;
+  b.noTouchUntilTick = s.tick + secs(1.2);
+  b.vx = ((tx - b.x) / d) * speed;
+  b.vy = ((ty - b.y) / d) * speed;
+  b.destX = tx;
+  b.destY = ty;
+  b.arriveTick = s.tick + Math.max(1, Math.ceil(d / speed / DT));
+  b.targetIdx = mate;
+  b.lofted = true;
+  b.through = false;
+  b.cross = true;
+  b.setPiece = true;
+  b.markerIdx = -1;
+  b.aerialDone = false;
+  b.shot = null;
+  ev.push({ type: 'pass', tick: s.tick, from: r.takerIdx, to: mate, through: false, lofted: true, cross: true, marker: -1 });
 }
 
 function updateBall(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
@@ -477,7 +673,9 @@ function updateBall(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   }
 
   if (b.x < 0 || b.x > L) {
-    goalKick(s, b.x < 0 ? 'home' : 'away');
+    const defending: TeamId = b.x < 0 ? 'home' : 'away';
+    if (b.lastTouchIdx >= 0 && teamOf(b.lastTouchIdx) === defending) corner(def, s, ev, other(defending), b.y);
+    else goalKick(s, defending);
     return;
   }
   if (b.y < 0 || b.y > W) {
@@ -506,6 +704,7 @@ function contestHeader(def: PassageDef, s: MatchState, ev: SimEvent[]): boolean 
   const attacking = teamOf(Math.max(0, b.lastTouchIdx));
   const defending = other(attacking);
   const wasCross = b.cross;
+  const wasSetPiece = !!b.setPiece;
   const from = b.lastTouchIdx;
   const under = (team: TeamId): number => {
     const base = teamStart(team);
@@ -531,11 +730,19 @@ function contestHeader(def: PassageDef, s: MatchState, ev: SimEvent[]): boolean 
   if (att >= 0 && dfn >= 0) {
     if (dfn === gkOf(defending)) winner = dfn;
     else {
-      const a = aerialOf(def, att) ** 2;
+      // From a corner or a free kick the defenders are set and facing the ball: they win more of them.
+      const a = aerialOf(def, att) ** 2 * (wasSetPiece ? 0.6 : 1);
       const d = aerialOf(def, dfn) ** 2;
       winner = rnd(s) < d / (a + d) ? dfn : att;
     }
     ev.push({ type: 'aerial', tick: s.tick, won: winner, lost: winner === dfn ? att : dfn });
+    // Arms and elbows: now and then the referee gives it against whoever lost the jump. Never a penalty for this.
+    if (dfn !== gkOf(defending) && rnd(s) < LAWS.aerial) {
+      const loser = winner === dfn ? att : dfn;
+      const offender = inOwnBox(teamOf(loser), s.players[winner]!.x, s.players[winner]!.y) ? winner : loser;
+      foul(def, s, ev, offender, offender === loser ? winner : loser, false);
+      return true;
+    }
   } else {
     winner = att >= 0 ? att : dfn;
   }
@@ -545,10 +752,12 @@ function contestHeader(def: PassageDef, s: MatchState, ev: SimEvent[]): boolean 
   b.x = w.x;
   b.y = w.y;
 
-  if (attackerWon && wasCross) {
-    // A header at goal. Unmarked headers are much better chances.
-    const d = dist(lx(attacking, w.x), ly(attacking, w.y), L, W / 2);
-    strike(s, ev, winner, clamp((free ? 0.3 : 0.17) - d * 0.007, 0.04, 0.3), 20, true);
+  const headerRange = dist(lx(attacking, w.x), ly(attacking, w.y), L, W / 2);
+  if (attackerWon && wasCross && headerRange < 13.5) {
+    // A header at goal, if he is close enough to try one. Unmarked headers are much better chances.
+    const d = headerRange;
+    // From a corner or a free kick the area is full and everyone is marked: the same header is a harder chance.
+    strike(s, ev, winner, clamp((free ? 0.3 : 0.17) - d * 0.007, 0.04, 0.3) * (wasSetPiece ? 0.45 : 1), 20, true, 'header');
     return true;
   }
   if (winner === gkOf(defending) || free || rnd(s) < (attackerWon ? 0.5 : 0.45)) {
@@ -557,9 +766,15 @@ function contestHeader(def: PassageDef, s: MatchState, ev: SimEvent[]): boolean 
     give(s, winner, ev, 'interception', 0.8);
     return true;
   }
-  // Headed on: away from his own goal if the defender won it, towards goal if the attacker did.
-  const ang = (teamOf(winner) === 'home' ? 0 : Math.PI) + (rnd(s) - 0.5) * 1.2;
-  const sp = 9 + rnd(s) * 4;
+  if (!attackerWon && wasCross && rnd(s) < 0.22) {
+    // Headed behind.
+    b.lastTouchIdx = winner;
+    corner(def, s, ev, attacking, b.y);
+    return true;
+  }
+  // Headed on: towards goal if the attacker won it. A defender heads it anywhere away from his goal, often into touch.
+  const ang = (teamOf(winner) === 'home' ? 0 : Math.PI) + (rnd(s) - 0.5) * (attackerWon ? 1.2 : 2.6);
+  const sp = (attackerWon ? 9 : 11) + rnd(s) * 4;
   b.mode = 'loose';
   b.ownerIdx = -1;
   b.targetIdx = -1;
@@ -575,21 +790,56 @@ function contestHeader(def: PassageDef, s: MatchState, ev: SimEvent[]): boolean 
 }
 
 /** Send the ball towards goal with its outcome already decided by the chance `xg`. */
-function strike(s: MatchState, ev: SimEvent[], shooter: number, xg: number, speed: number, header: boolean): void {
+function strike(s: MatchState, ev: SimEvent[], shooter: number, xg: number, speed: number, header: boolean, kind: 'open' | 'header' | 'penalty' | 'wall' = 'open'): void {
   const b = s.ball;
   const team = teamOf(shooter);
   const p = s.players[shooter]!;
   const r = rnd(s);
-  const outcome: ShotOutcome = r < xg ? 'goal' : r < xg + 0.34 ? 'save' : 'wide';
+  // The chance of a goal is `xg`, whatever else is in the way. What the misses become depends on who is.
+  let outcome: ShotOutcome;
+  let blocker = -1;
+  let blockT = 0;
+  if (r < xg) outcome = 'goal';
+  else {
+    let pBlock = 0;
+    if (kind === 'wall') pBlock = 0.33;
+    else if (kind === 'open') {
+      const near = nearestBlocker(s, team, p.x, p.y, lx(team, L), W / 2);
+      blocker = near.idx;
+      blockT = near.t;
+      pBlock = near.d < 1.2 ? 0.8 : near.d < 2.5 ? 0.68 : near.d < 4 ? 0.55 : near.d < 6 ? 0.42 : 0.25;
+    }
+    if (rnd(s) < pBlock) outcome = 'blocked';
+    else {
+      const q = rnd(s);
+      const onTarget = kind === 'penalty' ? 0.7 : 0.41;
+      outcome = q < onTarget * 0.55 ? 'save' : q < onTarget ? 'parry' : q < onTarget + 0.035 ? 'post' : 'wide';
+    }
+  }
   const keeper = s.players[gkOf(other(team))]!;
   let dx: number;
   let dy: number;
   if (outcome === 'goal') {
     dx = lx(team, L + 0.6);
     dy = W / 2 + (rnd(s) - 0.5) * 6;
-  } else if (outcome === 'save') {
+  } else if (outcome === 'save' || outcome === 'parry') {
     dx = keeper.x;
     dy = keeper.y;
+  } else if (outcome === 'blocked') {
+    // It hits the man in the way, or the wall ten yards from a free kick.
+    const gx = lx(team, L);
+    if (blocker >= 0) {
+      dx = p.x + (gx - p.x) * blockT;
+      dy = p.y + (W / 2 - p.y) * blockT;
+    } else {
+      const dg = Math.max(1, dist(p.x, p.y, gx, W / 2));
+      dx = p.x + ((gx - p.x) / dg) * 9.15;
+      dy = p.y + ((W / 2 - p.y) / dg) * 9.15;
+      blocker = nearestOutfield(s, other(team), dx, dy);
+    }
+  } else if (outcome === 'post') {
+    dx = lx(team, L - 0.1);
+    dy = W / 2 + (rnd(s) < 0.5 ? -1 : 1) * 3.66;
   } else {
     dx = lx(team, L + 1.5);
     dy = W / 2 + (rnd(s) < 0.5 ? -1 : 1) * (4.6 + rnd(s) * 5);
@@ -606,10 +856,11 @@ function strike(s: MatchState, ev: SimEvent[], shooter: number, xg: number, spee
   b.destX = dx;
   b.destY = dy;
   b.arriveTick = s.tick + Math.max(1, Math.ceil(d / speed / DT));
-  b.targetIdx = -1;
+  b.targetIdx = outcome === 'blocked' ? blocker : -1;
   b.lofted = false;
   b.through = false;
   b.cross = false;
+  b.setPiece = false;
   b.shot = outcome;
   const distGoal = dist(lx(team, p.x), ly(team, p.y), L, W / 2);
   ev.push({ type: 'shot', tick: s.tick, by: shooter, outcome, x: p.x, y: p.y, dist: distGoal, xg, header });
@@ -640,9 +891,42 @@ function resolveShot(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     deadBall(s, 'kickoff', defending, L / 2, W / 2, taker, 6);
   } else if (outcome === 'save') {
     give(s, gkOf(defending), ev, 'save', 2);
+  } else if (outcome === 'parry' || outcome === 'blocked') {
+    // Pushed away by the keeper, or off a defender: behind for a corner, or loose in the area.
+    const by = outcome === 'parry' ? gkOf(defending) : b.targetIdx >= 0 ? b.targetIdx : nearestOutfield(s, defending, b.x, b.y);
+    const nearGoal = lx(defending, b.x) < 20;
+    if (rnd(s) < (outcome === 'parry' ? 0.55 : nearGoal ? 0.38 : 0.08)) {
+      b.lastTouchIdx = by;
+      corner(def, s, ev, team, b.y);
+      return;
+    }
+    looseFrom(s, by, (defending === 'home' ? 0 : Math.PI) + (rnd(s) - 0.5) * 2.4, 6 + rnd(s) * 5, shooter);
+  } else if (outcome === 'post' && rnd(s) < 0.5) {
+    // Off the woodwork and back out.
+    looseFrom(s, shooter, (defending === 'home' ? 0 : Math.PI) + (rnd(s) - 0.5) * 2.2, 7 + rnd(s) * 5, -1);
   } else {
     goalKick(s, defending);
   }
+}
+
+/** The ball runs loose from where it is, last touched by `by`; `not` cannot be first to it. */
+function looseFrom(s: MatchState, by: number, ang: number, sp: number, not: number): void {
+  const b = s.ball;
+  b.mode = 'loose';
+  b.ownerIdx = -1;
+  b.targetIdx = -1;
+  b.shot = null;
+  b.lofted = false;
+  b.through = false;
+  b.cross = false;
+  b.setPiece = false;
+  b.lastTouchIdx = by;
+  b.x = clamp(b.x, 0.5, L - 0.5);
+  b.y = clamp(b.y, 0.5, W - 0.5);
+  b.vx = Math.cos(ang) * sp;
+  b.vy = Math.sin(ang) * sp;
+  b.noTouchIdx = not;
+  b.noTouchUntilTick = s.tick + secs(0.5);
 }
 
 function tryTackles(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
@@ -660,14 +944,21 @@ function tryTackles(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     // Challenges come quicker close to goal, and from a side pushed up to win the ball back early.
     const where = lx(other(team), o.x);
     const pressingHigh = (p.lineHeight === 'high' || !!def[other(team)].press) && where > 55;
-    const rate = where < 30 ? 1.1 : pressingHigh ? (def[other(team)].press ? PRESS.bite : 0.95) : 0.45;
+    const rate = (where < 30 ? 1.7 : pressingHigh ? (def[other(team)].press ? PRESS.bite : 0.95) : 0.45) * LAWS.challenge;
     if (rnd(s) >= rate * DT) continue;
-    if (rnd(s) < 0.65) {
+    // Not every challenge is a fair one. A defender in his own area is careful; a man on a booking more so.
+    const careful = (s.booked ?? []).includes(i) ? 0.5 : 1;
+    const pFoul = (inOwnBox(other(team), o.x, o.y) ? LAWS.box : LAWS.open) * careful;
+    const how = rnd(s);
+    if (how < pFoul) {
+      foul(def, s, ev, i, owner, true);
+    } else if (how < pFoul + (1 - pFoul) * 0.65) {
       give(s, i, ev, 'tackle', 0.8);
     } else {
-      // The challenge knocks the ball loose.
-      const ang = rnd(s) * Math.PI * 2;
-      const sp = 4 + rnd(s) * 4;
+      // The challenge knocks the ball loose: by the touchline, as often as not out of play.
+      const edge = o.y < 7 ? -1 : o.y > W - 7 ? 1 : 0;
+      const ang = edge !== 0 && rnd(s) < 0.6 ? (edge * Math.PI) / 2 + (rnd(s) - 0.5) * 0.8 : rnd(s) * Math.PI * 2;
+      const sp = (edge !== 0 ? 7 : 4) + rnd(s) * 4;
       b.mode = 'loose';
       b.ownerIdx = -1;
       b.lastTouchIdx = i;
@@ -685,7 +976,8 @@ function tryTackles(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
 type Option =
   | { kind: 'shoot'; score: number }
   | { kind: 'dribble'; score: number }
-  | { kind: 'pass'; score: number; to: number; x: number; y: number; through: boolean; speed: number; loft?: boolean; cross?: boolean; marker?: number };
+  | { kind: 'clear'; score: number }
+  | { kind: 'pass'; score: number; to: number; x: number; y: number; through: boolean; speed: number; loft?: boolean; cross?: boolean; marker?: number; offside?: boolean };
 
 function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const b = s.ball;
@@ -702,9 +994,9 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
 
   if (!isKeeper && distGoal < 22 && Math.abs(cy - W / 2) < distGoal * 0.9 + 4) {
     options.push({ kind: 'shoot', score: 2.45 - distGoal * 0.11 - (pressure < 2 ? 0.45 : 0) + rnd(s) * 0.5 });
-  } else if (!isKeeper && distGoal < 30 && pressure > 4 && Math.abs(cy - W / 2) < 14) {
+  } else if (!isKeeper && distGoal < 31 && pressure > 2.5 && Math.abs(cy - W / 2) < 16) {
     // Given time and space outside the box, a player will have a go.
-    options.push({ kind: 'shoot', score: 1.15 - (distGoal - 22) * 0.03 + rnd(s) * 0.5 });
+    options.push({ kind: 'shoot', score: 1.4 - (distGoal - 22) * 0.03 + rnd(s) * 0.5 });
   }
 
   const offs = offsideLine(s, team);
@@ -739,7 +1031,7 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     const fromBack = isKeeper || playerDef(def, me).line === 'def';
     const lean = !fromBack ? 0 : plan === 'long' ? 2.6 : plan === 'short' ? -0.5 : 0;
     let score = -1;
-    if (isKeeper) score = rnd(s) < (plan === 'long' ? 0.92 : plan === 'short' ? 0.12 : 0.55) ? 9 : -1;
+    if (isKeeper) score = rnd(s) < (plan === 'long' ? 0.92 : plan === 'short' ? 0.12 : 0.45) ? 9 : -1;
     else if (d > (plan === 'long' && fromBack ? 22 : 30)) score = 0.75 + lean + rnd(s) * 0.6 + (pressure < 3 ? 0.4 : 0) + (nearGoal ? 0.3 : 0) + direct * 0.5;
     if (score > 0) options.push({ kind: 'pass', score, to: targetMan, x: tx, y: ty, through: false, speed: 23, loft: true });
   }
@@ -772,8 +1064,10 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     const jd = playerDef(def, j);
     const q = s.players[j]!;
     if (jd.line === 'gk' && !(pressure < 4 && cx < 35)) continue;
-    // There is no linesman in this model, so players simply do not pass to a teammate standing offside.
-    if (lx(team, q.x) > offs + 0.3) continue;
+    // The man on the ball cannot always tell: a team-mate a stride beyond the last defender still looks on.
+    const beyond = lx(team, q.x) - offs;
+    if (beyond > 1.2) continue;
+    const standingOff = beyond > 0.3;
 
     // Pass to feet (slightly led).
     const rx = clamp(q.x + q.vx * 0.4, 1.5, L - 1.5);
@@ -797,7 +1091,7 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
       if (isKeeper) score += 0.3;
       // Told to play through the press, the back players keep it short rather than clip it into midfield.
       if (d > 28 && s.teamBuildup[team] === 'short' && (isKeeper || playerDef(def, me).line === 'def')) score -= 0.8;
-      options.push({ kind: 'pass', score, to: j, x: rx, y: ry, through: false, speed: clamp(9 + d * 0.5, 11, 23) });
+      options.push({ kind: 'pass', score, to: j, x: rx, y: ry, through: false, speed: clamp(9 + d * 0.5, 11, 23), offside: standingOff });
     }
 
     // Ball in behind for a runner holding the last line.
@@ -848,7 +1142,9 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
           const lane = laneClearance(s, team, p.x, p.y, tx, ty, 0.08, 0.85);
           if (lane >= 1.6 && margin > 0.2) {
             const speed = clamp(dBall / Math.max(tRun * 0.9, 0.5), 12, 22);
-            options.push({ kind: 'pass', score: 1.0 + direct + margin * 0.6 + rnd(s) * 0.5, to: j, x: tx, y: ty, through: true, speed, marker });
+            // A runner on the shoulder of the last man sometimes goes a moment too soon.
+            const early = beyond > -2 ? (rnd(s) - 0.5) * 2.2 : 0;
+            options.push({ kind: 'pass', score: 1.0 + direct + margin * 0.6 + rnd(s) * 0.5, to: j, x: tx, y: ty, through: true, speed, marker, offside: standingOff || beyond + early > 0.3 });
           }
         }
       }
@@ -866,6 +1162,11 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
       if (Math.abs(o.y - p.y) < 6 && d < ahead) ahead = d;
     }
     options.push({ kind: 'dribble', score: 0.35 + ahead * 0.065 + rnd(s) * 0.4 - (pressure < 2.8 ? 0.6 : 0) });
+  }
+
+  // A defender closed down near his own goal, and not told to play out, gets rid of it.
+  if (!isKeeper && playerDef(def, me).line === 'def' && cx < 32 && pressure < 2.4 && s.teamBuildup[team] !== 'short') {
+    options.push({ kind: 'clear', score: 1.05 + rnd(s) * 0.6 });
   }
 
   let choice: Option = { kind: 'dribble', score: -Infinity };
@@ -889,6 +1190,54 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
     return;
   }
 
+  if (choice.kind === 'clear') {
+    // Up the line and, as often as not, into the stand.
+    const side = p.y < W / 2 ? 0 : W;
+    const far = 28 + rnd(s) * 14;
+    const tx = clamp(lx(team, cx + far), 1, L - 1);
+    const ty = side + (rnd(s) - 0.45) * 9 * (side === 0 ? 1 : -1);
+    const d = Math.max(0.5, dist(p.x, p.y, tx, ty));
+    b.mode = 'flight';
+    b.ownerIdx = -1;
+    b.lastTouchIdx = me;
+    b.startTick = s.tick;
+    b.noTouchIdx = me;
+    b.noTouchUntilTick = s.tick + secs(1.2);
+    b.vx = ((tx - p.x) / d) * 23;
+    b.vy = ((ty - p.y) / d) * 23;
+    b.destX = tx;
+    b.destY = ty;
+    b.arriveTick = s.tick + Math.max(1, Math.ceil(d / 23 / DT));
+    b.targetIdx = -1;
+    b.lofted = true;
+    b.through = false;
+    b.cross = false;
+    b.setPiece = false;
+    b.markerIdx = -1;
+    b.aerialDone = false;
+    b.shot = null;
+    ev.push({ type: 'pass', tick: s.tick, from: me, to: targetMan, through: false, lofted: true, cross: false, marker: -1 });
+    return;
+  }
+
+  if (choice.cross && pressure < 2.6 && rnd(s) < 0.3) {
+    // The full-back gets a foot to the cross: behind for a corner, or out for a throw.
+    const defending = other(team);
+    b.lastTouchIdx = nearestOutfield(s, defending, p.x, p.y);
+    if (rnd(s) < 0.55) corner(def, s, ev, team, p.y);
+    else deadBall(s, 'throwIn', team, p.x, p.y < W / 2 ? 0.4 : W - 0.4, nearestOutfield(s, team, p.x, p.y), 1.5);
+    return;
+  }
+
+  if (choice.offside) {
+    // The flag goes up as the ball is played.
+    const q = s.players[choice.to]!;
+    ev.push({ type: 'offside', tick: s.tick, player: choice.to, from: me });
+    const defending = other(team);
+    deadBall(s, 'freeKick', defending, q.x, q.y, nearestOutfield(s, defending, q.x, q.y), 3);
+    return;
+  }
+
   b.mode = 'flight';
   b.ownerIdx = -1;
   b.lastTouchIdx = me;
@@ -900,8 +1249,11 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   const d0 = dist(p.x, p.y, choice.x, choice.y);
   const err = (rnd(s) - rnd(s)) * (0.035 + (pressure < 3 ? 0.05 : 0) + d0 * 0.001) * (def[team].passError ?? 1);
   const ang = Math.atan2(choice.y - p.y, choice.x - p.x) + err;
+  // A pass hit towards the touchline with too much on it goes out for a throw.
   const tx = clamp(p.x + Math.cos(ang) * d0, 1, L - 1);
-  const ty = clamp(p.y + Math.sin(ang) * d0, 1, W - 1);
+  let ty = clamp(p.y + Math.sin(ang) * d0, -3, W + 3);
+  const toLine = Math.min(choice.y, W - choice.y);
+  if (!choice.through && !choice.cross && toLine < 8 && rnd(s) < 0.12) ty = choice.y < W / 2 ? -1.5 - rnd(s) * 1.5 : W + 1.5 + rnd(s) * 1.5;
   const d = Math.max(0.5, dist(p.x, p.y, tx, ty));
   b.vx = ((tx - p.x) / d) * choice.speed;
   b.vy = ((ty - p.y) / d) * choice.speed;
@@ -914,6 +1266,7 @@ function decide(def: PassageDef, s: MatchState, ev: SimEvent[]): void {
   b.cross = !!choice.cross;
   b.markerIdx = choice.through ? (choice.marker ?? -1) : -1;
   b.aerialDone = false;
+  b.setPiece = false;
   b.shot = null;
   // A disorganised line is slow to turn when the ball goes in behind it.
   if (choice.through) s.reactFromTick = s.tick + secs(defDelay);
@@ -1005,6 +1358,7 @@ function movePlayers(def: PassageDef, s: MatchState): void {
   };
 
   if (s.restart) {
+    setPieceShape(def, s, targets);
     urgent(s.restart.takerIdx, b.x, b.y);
   } else if (b.mode === 'owned') {
     const owner = b.ownerIdx;
@@ -1061,7 +1415,7 @@ function movePlayers(def: PassageDef, s: MatchState): void {
     let effort = d > 8 ? Math.max(t.effort, 0.93) : t.effort;
     // The price of pressing: a midfielder or forward the ball has gone past is out of the game for a while.
     const team = teamOf(i);
-    if (def[team].press && s.possession !== team && s.pressers[team === 'home' ? 0 : 1] !== i) {
+    if (def[team].press && !s.restart && s.possession !== team && s.pressers[team === 'home' ? 0 : 1] !== i) {
       const line = playerDef(def, i).line;
       if ((line === 'mid' || line === 'fwd') && lx(team, p.x) > lx(team, b.x) + 4) effort = Math.min(effort, PRESS.beatenEffort);
     }
@@ -1081,6 +1435,94 @@ function movePlayers(def: PassageDef, s: MatchState): void {
     p.dist += Math.hypot(p.vx, p.vy) * DT;
     p.x = clamp(p.x + p.vx * DT, 0.5, L - 0.5);
     p.y = clamp(p.y + p.vy * DT, 0.5, W - 0.5);
+  }
+}
+
+/** Where everyone goes for a corner, a free kick near goal or a penalty; and ten yards back from any free kick. */
+function setPieceShape(def: PassageDef, s: MatchState, targets: Target[]): void {
+  const r = s.restart!;
+  const b = s.ball;
+  const att = r.team;
+  const dfn = other(att);
+  const put = (i: number, team: TeamId, x: number, y: number) => {
+    // `x` is in the team's own terms (distance from its own goal); `y` is across the pitch as it is.
+    targets[i] = { x: lx(team, clamp(x, 1, L - 1)), y: clamp(y, 2, W - 2), effort: 1 };
+  };
+  const roles = (team: TeamId) => {
+    const base = teamStart(team);
+    const out: Record<'cb' | 'fb' | 'cm' | 'wm' | 'fw', number[]> = { cb: [], fb: [], cm: [], wm: [], fw: [] };
+    for (let i = base + 1; i < base + 11; i++) {
+      const d = playerDef(def, i);
+      const wide = Math.abs(d.y - W / 2) > 20;
+      out[d.line === 'def' ? (wide ? 'fb' : 'cb') : d.line === 'mid' ? (wide ? 'wm' : 'cm') : 'fw'].push(i);
+    }
+    return out;
+  };
+  if (r.kind === 'penalty') {
+    for (const team of [att, dfn] as const) {
+      const base = teamStart(team);
+      let k = 0;
+      for (let i = base + 1; i < base + 11; i++) {
+        if (i === r.takerIdx) continue;
+        const y = W / 2 + ((k % 5) - 2) * 6 + (team === att ? 1.5 : -1.5);
+        if (team === att) put(i, att, L - 19 - Math.floor(k / 5) * 14, y);
+        else put(i, dfn, 19 + Math.floor(k / 5) * 3, y);
+        k++;
+      }
+    }
+    put(gkOf(dfn), dfn, 0.8, W / 2);
+    return;
+  }
+  if (r.kind === 'corner' || r.setPiece) {
+    const A = roles(att);
+    const D = roles(dfn);
+    // The defending line: on the six-yard box for a corner, held at the edge of the area for a free kick.
+    const ballDepth = lx(dfn, b.x);
+    const line = r.kind === 'corner' ? 5.5 : clamp(ballDepth - 11, 7, 17.5);
+    const spots = [-3.4, 3.2, -0.4, 6.6, -6.4, 9.6];
+    const attackers = [...A.fw, ...A.cb, ...A.cm].filter((i) => i !== r.takerIdx);
+    attackers.slice(0, 5).forEach((i, k) => put(i, att, L - line - 1.2 - (k % 2) * 2.2, W / 2 + spots[k]!));
+    attackers.slice(5).forEach((i, k) => put(i, att, L - 21 - k * 3, W / 2 + (k ? 7 : -7)));
+    A.wm.filter((i) => i !== r.takerIdx).forEach((i, k) => put(i, att, L - 21, W / 2 + (k ? 9 : -9)));
+    A.fb.forEach((i, k) => put(i, att, L / 2 + 4, W / 2 + (k ? 12 : -12)));
+    const markers = [...D.cb, ...D.fb, ...D.cm];
+    markers.forEach((i, k) => put(i, dfn, line + (k % 2) * 1.4, W / 2 + spots[k % 6]! * 1.05));
+    D.wm.forEach((i, k) => put(i, dfn, line + 9, W / 2 + (k ? 6 : -6)));
+    // A side that breaks leaves both forwards up; any other brings one back to the edge of the area.
+    D.fw.forEach((i, k) => put(i, dfn, def[dfn].counter || k ? 44 - k * 6 : line + 13, W / 2 + (k ? 5 : -5)));
+    put(gkOf(dfn), dfn, 1.2, W / 2 + clamp((b.y - W / 2) * 0.06, -2.2, 2.2));
+  }
+  if (r.kind === 'freeKick' || r.kind === 'corner') {
+    // Ten yards.
+    const base = teamStart(dfn);
+    const gx = lx(dfn, 0) - b.x;
+    const gy = W / 2 - b.y;
+    const gl = Math.hypot(gx, gy) || 1;
+    const goalAng = Math.atan2(gy, gx);
+    for (let i = base + 1; i < base + 11; i++) {
+      const t = targets[i]!;
+      const p = s.players[i]!;
+      const here = dist(p.x, p.y, b.x, b.y);
+      const ang = here > 0.2 ? Math.atan2(p.y - b.y, p.x - b.x) : goalAng;
+      if (here < 9.3) {
+        // Too close now: straight out, away from the ball, before anything else.
+        // With a touchline at his back there is no room that way: he goes towards his own goal instead.
+        let tx = clamp(b.x + Math.cos(ang) * 9.7, 1, L - 1);
+        let ty = clamp(b.y + Math.sin(ang) * 9.7, 1, W - 1);
+        if (dist(tx, ty, b.x, b.y) < 9.2) {
+          tx = clamp(b.x + Math.cos(goalAng) * 9.7, 1, L - 1);
+          ty = clamp(b.y + Math.sin(goalAng) * 9.7, 1, W - 1);
+        }
+        targets[i] = { x: tx, y: ty, effort: 1 };
+      } else if (dist(t.x, t.y, b.x, b.y) < 9.3) {
+        // Where he wants to stand is too close: go round the ball, not through it, to the side nearer his own goal.
+        let diff = goalAng - ang + ((i % 3) - 1) * 0.1;
+        while (diff > Math.PI) diff -= 2 * Math.PI;
+        while (diff < -Math.PI) diff += 2 * Math.PI;
+        const a2 = ang + clamp(diff, -0.6, 0.6);
+        targets[i] = { x: clamp(b.x + Math.cos(a2) * 9.7, 1, L - 1), y: clamp(b.y + Math.sin(a2) * 9.7, 1, W - 1), effort: 1 };
+      }
+    }
   }
 }
 

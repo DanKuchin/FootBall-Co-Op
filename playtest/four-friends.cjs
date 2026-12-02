@@ -46,7 +46,13 @@ const check = (name, ok, detail = '') => {
     await p.page.getByTestId('phase').waitFor();
     say(`${p.name} sits down (${p.about})`);
   };
-  const shot = (p, file, fullPage = false) => p.page.screenshot({ path: path.join(OUT, file), fullPage });
+  /** A screenshot, and how many words that person has in front of them at that moment. */
+  const words = [];
+  const shot = async (p, file, fullPage = false) => {
+    const n = await p.page.evaluate(() => document.body.innerText.split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length);
+    words.push([file.replace(/\.png$/, ''), n]);
+    return p.page.screenshot({ path: path.join(OUT, file), fullPage });
+  };
   const room = (p) => p.page.evaluate(() => window.__fc.getState().room);
   const frame = (p) => p.page.evaluate(() => window.__fc.lastFrame);
   /** Walk to a station in the boardroom and wait to arrive. */
@@ -144,7 +150,7 @@ const check = (name, ok, detail = '') => {
   await cy.page.getByTestId('ballot').waitFor();
   await sleep(500);
   await shot(cy, '06-cy-captain-vote.png');
-  check('the vote and its exact terms are in view on a 1280x720 laptop', (await inView(cy, cy.page.getByRole('button', { name: 'Vote yes' }))) && (await cy.page.getByText(/This cannot be undone/).first().isVisible()));
+  check('the vote and its exact terms are in view on a 1280x720 laptop', (await inView(cy, cy.page.getByRole('button', { name: 'Vote yes' }))) && (await cy.page.getByText(/Cannot be undone/).first().isVisible()));
   await vote(ben, 'no');
   await cy.page.keyboard.press('y');
   await vote(di, 'yes');
@@ -189,6 +195,13 @@ const check = (name, ok, detail = '') => {
   await shot(ben, '09-ben-before-kick-off.png');
   check('the briefing says who is playing because of the board', await ben.page.getByText(/Signed from Ravensworth to replace Hallam/).first().isVisible());
 
+  // How to take the match: everyone picks, the most picked way is used.
+  await ben.page.getByTestId('watch-highlights').click();
+  await sleep(400);
+  r = await room(ana);
+  check('one pick of four does not change how the match is shown, and everyone sees who picked what', r.watch.mode === 'full' && r.watch.picks.highlights.join() === 'Ben' && r.watch.picks.full.length === 3, JSON.stringify(r.watch));
+  await ben.page.getByTestId('watch-full').click();
+
   // --- The match ---------------------------------------------------------------------
   await ben.page.getByRole('button', { name: 'Kick off' }).click();
   say('Ben kicks off');
@@ -214,8 +227,8 @@ const check = (name, ok, detail = '') => {
   await shot(di, '12-di-review-small-screen.png');
   await shot(ana, '13-ana-review.png');
   let review = (await room(ana)).review;
-  check('the review lists what the votes caused, with proposers', review.decided[0] === 'The board sold Hallam (3–1, proposed by Ana).' && /signed Maddox \(3–0, proposed by Cy\)/.test(review.decided[1]), review.decided.join(' | '));
-  check('what happened is kept apart and makes no claim about Hallam', review.happened.length >= 2 && !/Hallam|usually|because/i.test(review.happened.join(' ')), review.happened[0]);
+  check('the review lists what the votes caused, with proposers', review.decided[0] === 'Sold Hallam (3–1, Ana).' && /Signed Maddox \(3–0, Cy\)/.test(review.decided[1]), review.decided.join(' | '));
+  check('what happened is counts and the chain of play, with both centre-backs as numbers and no "because"', review.happened.length >= 1 && review.backs.length === 2 && /^\d+ of \d+$/.test(review.backs[0].headers) && !/usually|because/i.test(review.happened.join(' ')), `${review.happened[0]} | ${JSON.stringify(review.backs[0])}`);
   if (review.incidents.length) {
     await di.page.locator('.incidents button').first().click();
     await ana.page.locator('.clip-tag').waitFor();
@@ -234,14 +247,14 @@ const check = (name, ok, detail = '') => {
   const desks = await Promise.all(everyone.map(room));
   check('each of the four has exactly one item on their desk', desks.every((d) => d.desk.length === 1), desks.map((d) => d.desk.map((c) => c.id).join('+')).join(' '));
   check('the eleven, the money and the promise carried over', desks[0].lineup[2].name === 'Maddox' && desks[0].finance.cashK === 5400 && desks[0].promises[0].status === 'due');
-  check('the physio speaks in football terms, to everyone', desks[2].physio.some((l) => /Reyes: fresh, did not play on Tuesday/.test(l)), desks[2].physio[0]);
+  check('the physio speaks in football terms, to everyone', desks[2].physio.some((l) => /Reyes: fresh/.test(l)), desks[2].physio[0]);
   await shot(ben, '15-ben-thursday.png');
   await shot(di, '16-di-thursday-small-screen.png', true);
 
   // Everyone lodges their own view before the board talks.
   check('voting is held until every seat has lodged its own view', (await room(di)).proposals.every((p) => !p.available));
   const views = [['Hallam + Reyes', 'restDefence'], ['Hallam + Brennan', 'buildup'], ['Hallam + Brennan', 'restDefence'], ['Hallam + Reyes', '']];
-  check('the wait for own views has a visible end', /in \d+ seconds whatever happens/.test(await di.page.getByTestId('own-view-deadline').innerText()));
+  check('the wait for own views has a visible end', /Voting opens in \d+s/.test(await di.page.getByTestId('own-view-deadline').innerText()));
   for (const [i, p] of everyone.entries()) {
     if (i === 3) {
       // Di has no view and says so in one click.
@@ -267,7 +280,7 @@ const check = (name, ok, detail = '') => {
   await cy.page.getByTestId('ballot').waitFor();
   await sleep(400);
   await shot(cy, '17-cy-selection-vote.png');
-  check('the selection vote shows the promise and what this choice does to it', await cy.page.getByText(/This selection keeps that promise/).first().isVisible());
+  check('the selection vote shows the promise and what this choice does to it', await cy.page.getByText(/This keeps the promise to Reyes/).first().isVisible());
   await vote(ana, 'yes');
   await vote(ben, 'no');
   await cy.page.keyboard.press('n');
@@ -278,7 +291,7 @@ const check = (name, ok, detail = '') => {
   await vote(ana, 'yes');
   await vote(cy, 'yes');
   await settled(ben, 'Train rest defence');
-  check('handing in the sheet says plainly that it breaks the promise', /NOT in this eleven: handing it in breaks the promise/.test(await cy.page.getByTestId('gate').innerText()));
+  check('handing in the sheet says plainly that it breaks the promise', /NOT in it: this breaks the promise/.test(await cy.page.getByTestId('gate').innerText()));
   for (const p of everyone) await ready(p);
   await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 20000 });
   r = await room(ben);
@@ -288,6 +301,9 @@ const check = (name, ok, detail = '') => {
   check('Saturday is a different opponent', (await ben.page.evaluate(() => window.__fc.getState().match.away.name)) === 'Northgate');
 
   // --- Saturday -------------------------------------------------------------------------
+  for (const p of [ana, ben, cy]) await p.page.getByTestId('watch-highlights').click();
+  await sleep(400);
+  check('three of four picking highlights makes it highlights for everyone', (await room(di)).watch.mode === 'highlights' && (await room(di)).watch.mine === 'full');
   await ana.page.getByRole('button', { name: 'Kick off' }).click();
   say('Ana kicks off against Northgate');
   await sleep(9000);
@@ -298,9 +314,9 @@ const check = (name, ok, detail = '') => {
   await sleep(500);
   await shot(ana, '20-ana-final-review.png');
   review = (await room(ana)).review;
-  check('the final review names the unchanged eleven, the training vote and the broken promise', /changed nobody/.test(review.decided[0]) && /train rest defence \(3–0, proposed by Ben\)/.test(review.decided[1]) && /promise to Reyes was broken/.test(review.decided[2]), review.decided.join(' | '));
+  check('the final review names the unchanged eleven, the training vote and the broken promise', /Same back four/.test(review.decided[0]) && /Train rest defence \(3–0, Ben\)/.test(review.decided[1]) && /Promise to Reyes: broken/.test(review.decided[2]), review.decided.join(' | '));
 
-  check('the final review shows what each seat wanted before the board talked', review.before.length === 5 && /came in wanting/.test(review.before[0]), review.before[1]);
+  check('the final review shows what each seat wanted before the board talked', review.before.length === 5 && / wanted |no preference/.test(review.before[0]), review.before[1]);
 
   // --- Monday: the promise comes back --------------------------------------------------
   await ben.page.getByRole('button', { name: /On to Monday/ }).click();
@@ -308,7 +324,7 @@ const check = (name, ok, detail = '') => {
   await sleep(600);
   const monday = await Promise.all(everyone.map(room));
   const dev = monday.find((m) => m.desk.some((c) => c.id === 'mon-dev'));
-  check('only the development lead hears the player, and he raises the broken promise himself', monday.filter((m) => m.desk.some((c) => c.id === 'mon-dev')).length === 1 && /wants to go: "You told me I would play on Saturday/.test(dev.desk.find((c) => c.id === 'mon-dev').headline));
+  check('only the development lead hears the player, and he raises the broken promise himself', monday.filter((m) => m.desk.some((c) => c.id === 'mon-dev')).length === 1 && /wants to go: "You said I would play\. I watched from the bench/.test(dev.desk.find((c) => c.id === 'mon-dev').headline));
   await shot(di, '21-di-monday-conversation.png', true);
   await propose(cy, 'Turn Fenwick Town down');
   await vote(ana, 'yes');
@@ -326,6 +342,8 @@ const check = (name, ok, detail = '') => {
   const same = states.every((x) => x.finance.cashK === 5400 && x.phase === 'done' && x.decisions.length === states[0].decisions.length && x.week.join() === states[0].week.join());
   check('after a refresh all four agree on the week, the money and the decisions', same);
   check('no browser errors', problems.length === 0, problems.slice(0, 3).join(' | '));
+  console.log(`WORDS on screen at each stop: ${words.map(([f, n]) => `${f} ${n}`).join(' | ')}`);
+  console.log(`WORDS total ${words.reduce((t, [, n]) => t + n, 0)} over ${words.length} stops`);
   console.log(`RESULTS ${code}-${started} | ${states[0].meta.results.join(' | ')} | ran ${at().trim()} s`);
 
   console.log(`\nScreenshots: ${OUT}`);

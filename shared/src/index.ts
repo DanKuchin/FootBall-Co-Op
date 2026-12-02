@@ -67,25 +67,25 @@ export const ACTIONS: Record<TacticId, ActionDef> = {
   'line.drop': {
     id: 'line.drop',
     label: 'Drop into a block',
-    terms: 'The back four defends deep, the full-backs stay home and we stop pressing high. Less space behind us; fewer chances for us.',
+    terms: 'Deep line, full-backs home, no high press. Less space behind us; fewer chances for us.',
     instruction: { type: 'lineHeight', team: 'home', value: 'deep' },
   },
   'line.push': {
     id: 'line.push',
     label: 'Push up and press',
-    terms: 'The back four holds a high line, the full-backs join the attack and we press to win the ball back early. More chances for us; more space behind us.',
+    terms: 'High line, full-backs forward, press early. More chances for us; more space behind us.',
     instruction: { type: 'lineHeight', team: 'home', value: 'high' },
   },
   'build.short': {
     id: 'build.short',
     label: 'Play through the press',
-    terms: 'The keeper and defenders pass short out from the back. Clean possession when it works; the ball lost near our own goal when it does not.',
+    terms: 'Short passes from the back. We keep the ball when it works, and lose it near our goal when it does not.',
     instruction: { type: 'buildup', team: 'home', value: 'short' },
   },
   'build.long': {
     id: 'build.long',
     label: 'Go over the press',
-    terms: 'The keeper and defenders go long to the centre forward. Their press is bypassed; we have to win the header and the second ball.',
+    terms: 'Long to the centre forward. Their press is skipped; we have to win the header and what drops.',
     instruction: { type: 'buildup', team: 'home', value: 'long' },
   },
 };
@@ -264,6 +264,8 @@ export interface EvidenceCard {
   basis: string;
   /** A match clip the holder can put on the boardroom TV. */
   clipId?: string;
+  /** Not the department's lead report: kept behind "more" until someone wants it. */
+  more?: boolean;
 }
 
 export interface SharedCard {
@@ -336,8 +338,10 @@ export interface ReviewView {
   headline: string;
   /** What the board's votes directly caused: who was sold, who played, what was instructed. */
   decided: string[];
-  /** What then happened on the pitch. Observations only: the review does not say why. */
+  /** How each goal came, and what the live vote did either side of it. It says what led to what, never what another vote would have done. */
   happened: string[];
+  /** Our centre-backs, as counts: headers won of contested, runners who beat him of balls in behind on his side, men stopped and men who went past. */
+  backs: Array<{ name: string; headers: string; behind: string; duels: string }>;
   /** What each member privately wanted before the board talked, once the team sheet is in. */
   before: string[];
   /** What was in front of the board when it picked the team: reports on the table, clips shown, the physio. A record, not a reason. */
@@ -392,12 +396,27 @@ export interface PingView {
   y: number;
 }
 
+/**
+ * How a match is taken. full: every chance at normal speed, the rest wound on. highlights: the same,
+ * wound on much faster. result: played out at once, straight to the final whistle.
+ */
+export type WatchMode = 'full' | 'highlights' | 'result';
+export const WATCH_MODES: WatchMode[] = ['full', 'highlights', 'result'];
+
+export interface WatchView {
+  /** The way the match is being shown: the most picked; a tie goes to the one that shows more. */
+  mode: WatchMode;
+  mine: WatchMode;
+  /** Names of those present, by what they picked. */
+  picks: Record<WatchMode, string[]>;
+}
+
 /** A moment worth announcing over the pitch. Not stored; the record keeps goals. */
 export interface CalloutView {
-  /** duel: one of our centre-backs won or lost a header or a race. */
-  kind: 'goal' | 'save' | 'wide' | 'duel';
+  /** duel: one of our centre-backs won or lost a header or a race. ref: the referee's whistle, with what it was for. */
+  kind: 'goal' | 'save' | 'parry' | 'post' | 'blocked' | 'wide' | 'duel' | 'ref';
   team: TeamId;
-  /** Index into the frame's player order (0..21). */
+  /** Index into the frame's player order (0..21), or -1 for "where the ball is". */
   player: number;
   run: number;
   tick: number;
@@ -458,6 +477,8 @@ export interface RoomView {
   standing: StandingView;
   /** Moving on is not a decision, so it is not a vote: everyone says they are ready. Null when there is nothing to move on from. */
   gate: null | { label: string; note: string };
+  /** How the board is taking the match: what most of those present picked, and who picked what. */
+  watch: WatchView;
   /** Moments from the last match that anyone can put back on the TV between matches. */
   replays: Array<{ clipId: string; clock: string; text: string }>;
   /** During a match: the notebook recruitment keeps. Null when there is no match on. */
@@ -573,6 +594,8 @@ export type ClientMessage =
   | { type: 'next_day' }
   | { type: 'prefer'; a: string | null; b: string | null; training: TrainingId | 'none' | null }
   | { type: 'kick_off' }
+  /** How I would like to take this match. The match is shown the way most of those present picked. */
+  | { type: 'watch'; mode: WatchMode }
   | { type: 'restart_passage' }
   | { type: 'ping'; x: number; y: number }
   | { type: 'propose'; actionId: ActionId }

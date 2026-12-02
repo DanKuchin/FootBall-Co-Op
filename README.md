@@ -6,6 +6,15 @@ friend runs a department with its own evidence, the board votes, the back line
 it chose plays Tuesday's match, and then the board picks the team and the
 training for a very different opponent on Saturday.
 
+The week has something riding on it. Millfield are two points above the
+bottom three, and the board answers to two people who want opposite things:
+Dot Akers of the supporters' trust, who elected it, and Ms Okafor at the bank,
+who wants £4.1m in the account by Monday. The foot of the table, the
+supporters' mood and the bank's sum are shown in the lobby, the boardroom
+and each review, every proposal
+shows which way it pushes each of them, and the week ends with a verdict from
+all three.
+
 Between matches the board is on its feet in one small boardroom. Each
 department's reports are at its own station; clips play on the TV; decisions
 are proposed at the meeting table. With voice on, you hear whoever is standing
@@ -45,9 +54,9 @@ back from its save when a member returns after a server restart.
 in `server/test/fixtures/` and every later version must keep opening them.
 
 **The Thursday demo.** "Or start on Thursday" on the first screen opens a room
-from a week saved straight after Tuesday's match (`scenario/demos/`): a 1–1
-draw in which the captain won every header and a ball went in behind on his
-partner's side. A new board takes the chairs, is dealt the departments, and
+from a week saved straight after Tuesday's match (`scenario/demos/`): a 2–3
+defeat in which the captain won most of his headers and one of Castleton's
+goals came from a ball in behind on his partner's side. A new board takes the chairs, is dealt the departments, and
 has about ten minutes: look at the clip, read the physio, remember the promise,
 pick Saturday's centre-backs and training, and watch the start of the match.
 `npm run demo:make` regenerates the save (needed whenever the match engine's
@@ -72,7 +81,8 @@ done yet.
 
 For a quick look, `FC_DEADLINE_SEC`, `FC_PASSAGE_SEC` and `FC_DAY_SEC` shorten
 the meeting, the spells and the club day, for example
-`FC_PASSAGE_SEC=60 npm run dev`. `FC_SEED_TUESDAY` and `FC_SEED_SATURDAY` play
+`FC_PASSAGE_SEC=60 npm run dev` (a short spell ends on "the passage has
+ended", not on the final whistle). `FC_SEED_TUESDAY` and `FC_SEED_SATURDAY` play
 a match nobody has seen before, for blind tests.
 
 For a private deployment, run `npm run build` and `npm start` behind any HTTPS
@@ -80,9 +90,10 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 
 ## How a session goes
 
-1. **Before the meeting.** The secretary's handover, then each friend takes a
-   department: recruitment, tactics, development or analysis. Spare departments
-   are shared out, and a latecomer is given one.
+1. **Before the meeting.** The secretary's handover and what the board is
+   answerable for this week (the table, the supporters, the bank), then each
+   friend takes a department: recruitment, tactics, development or analysis.
+   Spare departments are shared out, and a latecomer is given one.
 2. **The meeting.** A five-minute clock runs on the offer. Everyone starts in a
    chair at the meeting table and can walk: click the floor or a name plate,
    or use the arrow keys. Wall to wall takes about three seconds.
@@ -106,9 +117,18 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 
    Selling the captain, signing the firm replacement and promising the academy
    player a start are separate votes. The board can also call the deadline early.
+   Each proposal carries its direction for the two judges before anyone votes
+   ("Supporters ▼▼, Bank ▲▲" for the sale), and the supporters answer in
+   their own words when it passes.
 3. **After the deadline.** Unaccepted offers are gone. The club the board
    really wanted to buy from gives its answer, which is not known before.
-4. **Tuesday's match.** The eleven follows from the decisions. Castleton
+   Moving on is a ready check, not a vote: when everyone present has pressed
+   "Ready", the board goes to the match.
+4. **Tuesday's match.** The last half hour, 60:00 to the final whistle, from
+   1–1. It is ten minutes of simulated football shown in about four: at full
+   speed whenever a side has the ball near the other's goal, a shot is in
+   the air or a vote is open, and wound on (marked "▶▶ quiet spell") in
+   between. The eleven follows from the decisions. Castleton
    press our defenders when we build up, and the live vote is how to get out:
    *play through the press* (keep the ball when it works, lose it near our own
    goal when it does not) or *go over the press* (skip it, and fight for the
@@ -117,8 +137,14 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    the pitch.
 5. **The review.** One column is what the votes caused (who was sold, who
    played, what was instructed, and who proposed it). The other is what then
-   happened, as counts, with no claim about why. The match's key moments can be
-   put back on the TV for everyone, so the board can argue about them.
+   happened: how each goal came ("scored from a ball played in behind. Just
+   before it: Sarr got in behind on Brennan's side. We were playing through
+   their press."), each centre-back's headers, races and the times a forward
+   ran at him with the ball, and, if the board changed the plan, the counts
+   before the change and after it. It says what preceded what; it does not
+   say what a different vote would have done. The result, the table and the
+   supporters' reaction are beside it. Up to six key moments, goals first,
+   can be put back on the TV for everyone.
 6. **Thursday.** The eleven, the money and any promise carry over. Each
    department has one short item at its station, and Tuesday's moments can be
    put back on the TV. Recruitment's item is business of its own: if the board
@@ -128,8 +154,9 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    centre-back, and what they offer on Monday depends on whether Thursday's
    team sheet lets them see him. The physio reports on tired legs, and says
    where tiredness shows. The board
-   can vote to change a centre-back, choose one training focus (recovery, rest
-   defence or playing out), and hand in the team sheet. A promise coming due
+   can vote to change a centre-back and choose one training focus (recovery,
+   rest defence or playing out). Handing in the team sheet is a ready check:
+   it goes in when everyone present is ready. A promise coming due
    shows its exact terms in every vote that affects it, and keeping or breaking
    it is recorded with the player's response.
    Before anyone talks, each member is asked for a private, non-binding view
@@ -139,7 +166,9 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    is idle or has dropped out holds nobody up. Nobody sees another member's
    view until the team sheet is in; the final review then sets each view
    against what the board did.
-7. **Saturday.** Northgate sit deep and leave two quick forwards on halfway.
+7. **Saturday.** The last half hour again, from 0–0, with a banner in the
+   stand that depends on what the supporters think of the board by then.
+   Northgate sit deep and leave two quick forwards on halfway.
    Pace at the back and where the line stands when we lose the ball matter far
    more than they did on Tuesday. The live vote here is the shape: *push up
    and press* (high line, full-backs forward, win it back early) or *drop into
@@ -154,6 +183,11 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
    development lead has spoken to him, and what he says depends on the week:
    promised and played, promised and left out, or never promised. Either vote
    ends the week, and how it leaves him is recorded for later decisions.
+9. **The verdict.** The table, the supporters' trust and the bank each say
+   whether the board did what they asked, and the headline is how many of the
+   three it satisfied, from "A week the board can be proud of" to "The board
+   has lost the room". Selling the captain pleases the bank and costs the
+   supporters; results, a kept promise and a proper signing win them back.
 
 ## Layout
 
@@ -178,7 +212,7 @@ transfer target at his own club, and each opponent against a typical side.
 Reports lead with one sentence and give counts underneath ("won 14 of 22
 contested headers"), with how many spells they rest on. Nobody has seen a
 target in our back four, and the reports say so. Playing the upcoming
-fixtures with each option is a developer tool only (`npm run sim:stats`).
+fixtures with each option is a developer tool only (`npm run sim:balance`).
 
 A clip is a match plus a time range: the simulation is deterministic, so a
 moment is shown by playing the match back to it.
@@ -188,7 +222,10 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
 
 ## Rules implemented
 
-- A proposal shows the exact action and terms. The proposer counts as one yes.
+- A proposal shows the exact action and terms, and which way it pushes the
+  supporters and the bank. The proposer counts as one yes.
+- Only decisions are voted on. Leaving the meeting and handing in the team
+  sheet happen when every member who is present has pressed "Ready".
 - Passing needs 2 of 2, 2 of 3 or 3 of 4. A tie or an expired vote changes
   nothing. Eligible voters are fixed when the ballot opens. Votes are final.
 - A commitment is checked again at the moment the vote passes (the offer may
@@ -206,13 +243,25 @@ All art is generated in code. The interface uses two self-hosted pixel fonts
   saved, and everyone is back in a chair after a restart or a match.
 - Time spent waiting on someone else, and which reports each member opened
   (their own and other departments'), are counted and shown at the end.
-- Saves carry a format version (currently 5) and are migrated one step at a
+- The supporters' trust starts at 50 of 100 and moves by fixed, published
+  amounts (`server/src/standing.ts`): the sale, each signing, a promise kept
+  or broken, each result, the loan. The other clubs' results are drawn once
+  per room and saved with it.
+- Saves carry a format version (currently 6) and are migrated one step at a
   time when loaded (`server/src/saves.ts`). A save that cannot be brought
   forward is refused with a message the player can read.
 - Each match records the engine version it was played under. Its numbers are
   kept for ever; it can only be replayed as a clip by the same engine.
 
 ## Watching the match
+
+A match is ten minutes of football presented as 60:00 to 90:00. The server
+decides the speed tick by tick: real time when the side with the ball is
+within 23 m of the other's goal, when a shot is in flight, just after a
+captioned moment, while a vote is open, at a kick-off, and for the first few
+and last twelve seconds; three times real time while a side builds near its
+own goal; six times elsewhere. A match takes about four to four and a half
+minutes to watch and has about two goals in it.
 
 Our two centre-backs carry their names on the pitch. Each header or race they
 win or lose, each ball lost in our own half to a press, and each header our
@@ -311,5 +360,13 @@ Playwright is not installed by `npm install`.
 - Anything in the room beyond walking to a station: no sitting, no emotes, no
   pointing at things in the room.
 - Private replay tools for the analyst beyond the two authored clip searches.
-- Any count or caption for a centre-back being run at and beaten with the ball
-  (a recorded run conceded exactly that way and the review could not say so).
+- Sound: no crowd, no whistle, no chime for a goal. Only the bell and voices.
+- A second decision inside each match, and something only each department
+  can do during one (recruitment has the notebook; the others watch).
+- A different match each sitting: the two fixtures use the same seeds every
+  time unless the server is started with others, and nothing is kept from one
+  week to the next.
+- Votes revealed together: a ballot shows each vote as it is cast.
+
+`reports/Football management game design.md` is the research these last four
+come from, with what it found the build had too much of and too little of.

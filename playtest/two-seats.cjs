@@ -134,7 +134,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
 
   // --- Tuesday -----------------------------------------------------------------------
   await ben.page.getByRole('button', { name: 'Kick off' }).click();
-  say('Tuesday kicks off: four minutes, Hallam in the side, playing through Castleton\'s press.');
+  say('Tuesday kicks off: the last half hour, Hallam in the side, playing through Castleton\'s press.');
   await ana.page.getByTestId('review').waitFor({ timeout: 400000 });
   let r = await room(ana);
   say(`Tuesday ends ${r.review.headline}.`);

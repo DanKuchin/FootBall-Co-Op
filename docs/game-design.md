@@ -8,9 +8,9 @@ brief. Where something from the brief is not built, the last section says so.
 Two to four friends are the board of a football club and run it by vote. Each
 of them runs a department and sees evidence the others do not. Nobody controls
 a player on the pitch. The board makes a small number of decisions that
-matter, watches what the football does with them, and then has to live with
-what it decided. The game is the conversation between friends who each know
-something different.
+matter, watches what the football does with them, and then has to answer for
+what it decided to the league table, the supporters and the bank. The game is
+the conversation between friends who each know something different.
 
 ## 2. The situation
 
@@ -35,6 +35,32 @@ him. A rival has bid for him, and the offer runs out in five minutes.
 The sums are tight on purpose. Signing Maddox only fits the wage budget if
 Hallam's wage has left it first. Selling Hallam and waiting for Varga may
 leave the board with nobody.
+
+### What the board answers for
+
+The board was elected by the supporters and is funded by the bank, and they
+want opposite things from this week.
+
+| Judge | What they want | How it moves |
+|---|---|---|
+| The table | Millfield outside the bottom three on Monday | Three points for a win, one for a draw, in two matches. Five rivals around us play too; their results are drawn once per room |
+| Dot Akers, supporters' trust | The captain kept, a Millfield lad playing, the board's word kept, and wins | Trust runs from 0 to 100 and starts at 50. Selling Hallam −14; signing Maddox +5 or Varga +8; selling and signing nobody −6; a promise kept +6, broken −8; a win +10, a draw +1, a defeat −8; loaning Reyes out −3, keeping him +2 |
+| Ms Okafor, the bank | £4.1m in the account by Monday | The club starts with £4m. The sale brings £5.2m; Maddox costs £3.8m and Varga £4.6m; the loan on Monday brings £150k or £60k |
+
+Selling the captain satisfies the bank at once, even after either signing,
+and leaves the supporters between 30 and 44 of the 50 they need: only results and
+a kept promise bring them back. Keeping him keeps the supporters and leaves
+the bank £100k short. The one way to close that is Monday's loan, and only
+at the full £150k, which Fenwick Town pay if their scout saw Reyes play on
+Saturday. So a board that keeps its captain can satisfy the bank by
+starting the academy player and then sending him away, which the supporters
+do not like either. No route satisfies all three without points.
+
+All three are shown in the lobby, in the boardroom and in each review. Every
+proposal carries arrows for the supporters and the bank before anyone votes
+("Supporters ▼▼ · Bank ▲▲"): directions, not sizes. When something happens,
+Dot Akers says what she thinks of it in the minutes, and on Saturday there is
+a banner in the stand that depends on where the trust has got to.
 
 ## 3. The board
 
@@ -84,6 +110,9 @@ back exactly.
   have lapsed or the money may no longer be there. It then changes cash,
   roster and deal status together, or not at all.
 - Selling and signing are **separate votes**. Doing nothing is always allowed.
+- **Only decisions are voted on.** Leaving the meeting and handing in the
+  team sheet are a ready check: they happen when every member who is present
+  has pressed "Ready". Every vote in the week is about the club.
 
 Every decision is recorded with who proposed it and how each person voted.
 
@@ -144,14 +173,22 @@ The clock runs on Harbour City's offer and on the Maddox deal. The board can:
   its exact terms and comes back later.
 - **Call the deadline** early.
 
+Reports here lead with one sentence and one line of evidence; the rest of
+the counts, and how solid they are, sit behind a click. An earlier version
+put more in front of each seat than a five-minute clock leaves time to read.
+
 At the deadline, unaccepted offers are gone for good. Then Sankt Aurel give
 their answer on Varga, which nobody could know before. If they will sell, the
-board has a short window to sign him.
+board has a short window to sign him. When everyone is ready, the board goes
+to the match.
 
 ### 5.2 Tuesday: Castleton Athletic
 
-A four-minute spell, starting at 60:00 and 1–1. The eleven follows from the
-meeting: Hallam, or Maddox, or Varga, or Reyes next to Brennan.
+The last half hour, from 60:00 at 1–1 to the final whistle. It is ten minutes
+of simulated football, shown in about four (section 6 says how). The eleven
+follows from the meeting: Hallam, or Maddox, or Varga, or Reyes next to
+Brennan. The match ends in a result, the result moves the table, and the
+supporters say what they made of it.
 
 Castleton **press our defenders** when we build up and have a target man
 (Brandt) for the long ball. The board has **one live decision**:
@@ -173,10 +210,19 @@ Two columns, kept apart on purpose:
 
 - **What the board decided**: who was sold, who was signed, who played, what
   was instructed, and who proposed each.
-- **What happened**: counts only. "Hallam contested 3 headers and won 0."
-  It never says why, and never says what a different vote would have done.
+- **What happened.** First, how each goal came: "69:17 Sarr scored for
+  Castleton Athletic from a ball played in behind. Just before it: Sarr got
+  in behind on Brennan's side. We were playing through their press." Then
+  each centre-back: headers contested and won, balls in behind on his side
+  and who got there, and how often a forward ran at him with the ball and
+  went past or was stopped. If the board changed the plan during the match,
+  the counts are split into before the change and after it.
 
-Below that, the match's key moments can be put back on the TV, with the same
+The review says what preceded what. It still never says what a different
+vote would have done, because nobody played that match.
+
+Beside it are the result, the table and the supporters' reaction. Below, up
+to six key moments (goals first) can be put back on the TV, with the same
 captions they had live.
 
 ### 5.4 Thursday (four minutes)
@@ -202,8 +248,9 @@ training focus worth arguing about.
 | Rest defence | The back four stays deeper while we attack and does not step up the moment the ball is lost. Fewer runs in behind; less support for the attack |
 | Playing out | Fewer passes given away from the back |
 
-- **The team sheet.** Handing it in ends Thursday. If the promised player is
-  not in it, the promise is broken, and the vote says so before anyone votes.
+- **The team sheet.** It goes in when everyone present is ready, and that
+  ends Thursday. If the promised player is not in it, the promise is broken,
+  and the ready check says so before anyone presses.
 
 **Recruitment's Thursday.** If the board sold Hallam and signed nobody, and
 Sankt Aurel would have sold, Varga can still be signed until the team sheet
@@ -213,7 +260,7 @@ Monday depends on whether Thursday's team sheet lets them see him.
 
 ### 5.5 Saturday: Northgate
 
-A four-minute spell from 30:00 at 0–0. Northgate are the opposite problem:
+The last half hour again, from 60:00 at 0–0. Northgate are the opposite problem:
 they **sit deep and leave two quick forwards on halfway**. They give us the
 ball, and every time we lose it there is a race. Pace at the back and where
 the line stands matter far more than on Tuesday.
@@ -241,6 +288,21 @@ and what he says depends on the week: promised and played, promised and left
 out, or never promised. Recruitment's notebook from Saturday is at the TV.
 
 Either vote ends the week. How it leaves him is saved for later.
+
+### 5.7 The verdict
+
+The last screen is the week as the minutes have it, under a verdict. Each of
+the three judges says whether the board did what they asked: the table by
+position, Dot Akers in one of four tempers (from "The trust will stand behind
+this board at the AGM" to "The motion of no confidence has its signatures"),
+Ms Okafor by the sum. The headline counts them:
+
+| Satisfied | Headline |
+|---|---|
+| 3 | A week the board can be proud of |
+| 2 | The board survives the week |
+| 1 | The board is on borrowed time |
+| 0 | The board has lost the room |
 
 ## 6. The football
 
@@ -272,6 +334,15 @@ handled by players not passing to a team-mate in an offside position.
 
 ### Watching it
 
+- **Ten minutes of football in about four.** The clock on the TV runs 60:00
+  to 90:00. The server plays at real speed when the side with the ball is
+  within 23 m of the other's goal, when a shot is in flight, just after a
+  captioned moment, while a vote is open, at a kick-off, and at the start and
+  the end. It plays three times as fast while a side builds near its own
+  goal and six times as fast elsewhere, with "▶▶ quiet spell" on the screen.
+  A match has about two goals in it and takes four to four and a half
+  minutes to watch. Before this, a four-minute spell at real speed ended
+  goalless more often than not.
 - Our two centre-backs carry their names on the pitch.
 - Each duel is captioned where it happens and listed beside the TV: a header
   won or lost, a race to a ball in behind, a ball lost to the press, a header
@@ -309,8 +380,9 @@ protecting.
    that has not been played.
 2. **A vote grants exactly what it describes.** Plan names say everything
    the plan changes.
-3. **The review separates what the board caused from what then happened**,
-   and claims no link between them.
+3. **The review separates what the board caused from what then happened.**
+   It says what led to each goal and what the counts were before and after a
+   change of plan. It never says what another vote would have done.
 4. **A caption counts; it does not blame.** The engine does not know whose
    fault something was, so the game does not say.
 5. **Private views are private and bind nobody**, and no idle or absent seat
@@ -319,6 +391,11 @@ protecting.
    has a consequence.
 7. **The server owns the truth**: the match, the money, the votes, and where
    everyone stands.
+8. **A vote is for a decision.** Procedure is a ready check.
+9. **Somebody in the story cares.** Every decision moves a judge who says so
+   in their own voice; the game itself still offers no opinion.
+10. **A match ends on the final whistle with a result**, and the result
+    counts for something.
 
 ## 8. What survives, and what is measured
 
@@ -334,17 +411,28 @@ protecting.
 ## 9. Not built
 
 - Substitutions, a half-time, and selection beyond the two centre-back places.
-- Anything after Monday. Reyes's standing is saved, but nothing reads it yet.
+- Anything after Monday. Reyes's standing, the trust and the table are saved,
+  but no second week reads them.
 - A calendar beyond this one week.
 - A private replay tool for the analyst beyond the flagged moments and clips.
-- Any count or caption for a centre-back being run at and beaten with the
-  ball.
+- Sound. There is no crowd, no whistle and no noise for a goal.
+- A second decision inside each match, and something only each department
+  can do while one is on. Recruitment has the notebook; the others watch.
+- A different match each sitting. The fixtures use the same seeds every time,
+  so a second evening sees the same football unless the server is started
+  with other seeds.
+- Votes revealed together. A ballot shows each vote as it is cast, so the
+  second voter can follow the first.
 - Push-to-talk, a microphone picker, per-person volume, and a relay server
   for networks that block direct voice connections.
 - Anything to do in the room besides walk to a station.
 
 ## 10. Not yet known
 
+- Whether the three judges pull a real board in different directions, or
+  whether everyone just adds up the arrows.
+- Whether the wound-on stretches of a match read as football or as a video
+  being scrubbed.
 - Whether walking over to a friend to show them something feels good.
 - Whether one person can talk another round. Every disagreement so far was
   one tester playing two seats.

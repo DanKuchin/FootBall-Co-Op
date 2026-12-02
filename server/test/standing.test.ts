@@ -13,9 +13,23 @@ describe('what the board answers to', () => {
     ]);
     expect(view.tableNote).toBe('Millfield are 2 points above the bottom three.');
     expect(view.supporters).toMatchObject({ trust: 50, mood: 'watching closely', said: [] });
-    expect(view.bank).toMatchObject({ ok: false, cashK: 4000, targetK: 4500 });
+    expect(view.bank).toMatchObject({ ok: false, cashK: 4000, targetK: 4100 });
+    expect(view.bank.text).toMatch(/The bank asked for £4.1m by Monday: £100k short\./);
     expect(view.objective).toHaveLength(3);
     expect(view.verdict).toBeNull();
+  });
+
+  it('lets a board that keeps the captain satisfy the bank only by loaning out a player the scout has seen', () => {
+    const club = newClub(sc, 0.3);
+    // The two things the loan can be worth: seen on Saturday, or not.
+    club.cashK = 4000 + sc.loan.feeK;
+    expect(standingView(sc, club, [], true).bank.ok).toBe(true);
+    club.cashK = 4000 + sc.loan.unseenFeeK!;
+    expect(standingView(sc, club, [], true).bank).toMatchObject({ ok: false });
+    expect(standingView(sc, club, [], true).bank.text).toMatch(/£40k short/);
+    // Selling him satisfies it even after the dearer signing.
+    club.cashK = 4000 + sc.bid.feeK - sc.lead.feeK;
+    expect(standingView(sc, club, [], true).bank.ok).toBe(true);
   });
 
   it('moves the table with our results, and the other clubs the same way every time', () => {
@@ -86,9 +100,9 @@ describe('what the board answers to', () => {
     pass('week.close');
     const end = room.view(clock.now, ana!.id).standing;
     expect(end.verdict!.judges.map((j) => j.who)).toEqual(['The table', "Dot Akers, supporters' trust", 'Ms Okafor, the bank']);
-    // Nothing was sold, so the bank did not get its money, whatever else happened.
+    // Nothing was sold and nobody was loaned out, so the bank did not get its money, whatever else happened.
     expect(end.verdict!.judges[2]).toMatchObject({ ok: false });
-    expect(end.verdict!.judges[2]!.text).toMatch(/We asked for £4.5m and you have £4m/);
+    expect(end.verdict!.judges[2]!.text).toMatch(/We asked for £4.1m and you have £4m/);
     const ok = end.verdict!.judges.filter((j) => j.ok).length;
     expect(end.verdict!.headline).toBe(['The board has lost the room', 'The board is on borrowed time', 'The board survives the week'][ok]);
     // The verdict survives a restart.

@@ -2230,6 +2230,7 @@ export class Room {
       }),
       visiting: me ? this.visiting(me) : [],
       gate: this.gate(),
+      lang: 'en',
       watch: this.watchView(me),
       standing: standingView(this.sc, this.club, this.results(), this.phase === 'done'),
       voice: this.voice(nowMs),

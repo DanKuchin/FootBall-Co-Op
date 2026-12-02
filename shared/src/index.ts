@@ -477,6 +477,8 @@ export interface RoomView {
   standing: StandingView;
   /** Moving on is not a decision, so it is not a vote: everyone says they are ready. Null when there is nothing to move on from. */
   gate: null | { label: string; note: string };
+  /** The language this room is played in: every text the server sends is in it. */
+  lang: Lang;
   /** How the board is taking the match: what most of those present picked, and who picked what. */
   watch: WatchView;
   /** Moments from the last match that anyone can put back on the TV between matches. */
@@ -584,7 +586,7 @@ export interface MatchFrame {
 
 export type ClientMessage =
   /** `demo` starts from a saved week instead of the beginning: 'thursday' is the day after the first match. */
-  | { type: 'create_room'; name: string; demo?: 'thursday' }
+  | { type: 'create_room'; name: string; demo?: 'thursday'; lang?: Lang }
   | { type: 'join_room'; code: string; name: string }
   | { type: 'resume'; code: string; memberId: string; token: string }
   | { type: 'claim_role'; role: RoleId }
@@ -665,9 +667,22 @@ export function cleanName(raw: string): string {
 }
 
 /** Money in thousands of pounds, written the way a board would say it. */
-export function money(amountK: number): string {
+/** The languages a room can be played in. A room has one language, chosen when it is created. */
+export type Lang = 'en' | 'he' | 'ru';
+export const LANGS: Lang[] = ['en', 'he', 'ru'];
+/** Each language's own name for itself. */
+export const LANG_NAME: Record<Lang, string> = { en: 'English', he: 'עברית', ru: 'Русский' };
+export const isLang = (v: unknown): v is Lang => typeof v === 'string' && (LANGS as string[]).includes(v);
+/** Hebrew is written right to left. */
+export const isRtl = (lang: Lang): boolean => lang === 'he';
+
+/** Money in thousands of pounds, the way it is written in each language. The club is English: it stays in pounds. */
+export function money(amountK: number, lang: Lang = 'en'): string {
   const sign = amountK < 0 ? '-' : '';
   const k = Math.abs(amountK);
-  if (k >= 1000) return `${sign}£${(k / 1000).toFixed(k % 1000 === 0 ? 0 : k % 100 === 0 ? 1 : 2)}m`;
+  const millions = (k / 1000).toFixed(k % 1000 === 0 ? 0 : k % 100 === 0 ? 1 : 2);
+  if (lang === 'ru') return k >= 1000 ? `${sign}£${millions.replace('.', ',')} млн` : `${sign}£${k} тыс.`;
+  if (lang === 'he') return k >= 1000 ? `${sign}£${millions} מיליון` : `${sign}£${k} אלף`;
+  if (k >= 1000) return `${sign}£${millions}m`;
   return `${sign}£${k}k`;
 }

@@ -1,6 +1,10 @@
-/* A pixel font that has Hebrew letters; Cyrillic comes with Pixelify Sans. Each face only loads for the script it covers. */
+/* A pixel font with Hebrew and Cyrillic letters that stay legible at these sizes. Each face only loads for the script it covers. */
 @import '@fontsource/handjet/hebrew-500.css';
 @import '@fontsource/handjet/hebrew-700.css';
+@import '@fontsource/handjet/cyrillic-500.css';
+@import '@fontsource/handjet/cyrillic-700.css';
+@import '@fontsource/handjet/latin-500.css';
+@import '@fontsource/handjet/latin-700.css';
 
 /* The boardroom: wallpaper, walnut panels, brass plates, paper ballots and a
    television showing the match. Hard edges and flat shadows throughout so the
@@ -2213,8 +2217,9 @@ details[open] > summary.judge-name::after {
   margin: 0;
 }
 
-/* Hebrew: right to left, and its letters set a little larger so they weigh the same as the Latin pixel faces. */
-:root[lang='he'] {
+/* Hebrew and Russian are set in one face throughout, digits and all, so a line does not change texture halfway along. */
+:root[lang='he'],
+:root[lang='ru'] {
   --display: 'Handjet', 'Silkscreen', ui-monospace, monospace;
   --body: 'Handjet', 'Pixelify Sans', system-ui, sans-serif;
   font-weight: 500;
@@ -2223,7 +2228,12 @@ details[open] > summary.judge-name::after {
 :root[lang='he'] .eyebrow,
 :root[lang='he'] h2,
 :root[lang='he'] h3,
-:root[lang='he'] h4 {
+:root[lang='he'] h4,
+:root[lang='ru'] .plate,
+:root[lang='ru'] .eyebrow,
+:root[lang='ru'] h2,
+:root[lang='ru'] h3,
+:root[lang='ru'] h4 {
   letter-spacing: 0;
   font-weight: 700;
 }

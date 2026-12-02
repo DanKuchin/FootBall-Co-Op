@@ -326,8 +326,11 @@ describe('the week: review, club day and the second match', () => {
       'The board sold Hallam (2–0, proposed by Ana).',
       "It signed Maddox (2–0, proposed by Ana). He started in Hallam's place.",
     ]);
-    // Observations are counts. Nothing says what Hallam would have done.
-    expect(review.happened[0]).toMatch(/^Maddox (contested \d+ headers? and won \d+|did not contest a header); /);
+    // First how each goal came about, as the football went; then what each centre-back did. Nothing says what Hallam would have done.
+    const goals = review.happened.filter((l) => /^\d\d:\d\d \w+ scored for /.test(l));
+    expect(goals.length).toBe(Number(review.headline.match(/(\d)–(\d)/)![1]) + Number(review.headline.match(/(\d)–(\d)/)![2]) - 2); // it started 1–1
+    for (const g of goals) expect(g).toMatch(/ (from a ball played in behind|after (we|they) won the ball in (their|our) half|with a header from a cross|from distance|from open play)\./);
+    expect(review.happened.find((l) => l.startsWith('Maddox '))).toMatch(/^Maddox (contested \d+ headers? and won \d+|did not contest a header); /);
     expect(review.happened.join(' ')).not.toMatch(/Hallam|usually|because|cost/i);
     expect(review.next).toBe('clubday');
     expect(review.incidents.length).toBeGreaterThan(0);

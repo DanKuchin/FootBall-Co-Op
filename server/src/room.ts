@@ -174,6 +174,13 @@ interface FixtureRecord {
   startClockSec?: number;
   /** Moments recruitment noted during the match, to bring back as clips. */
   marks?: Array<{ tick: number; clock: string; by: string }>;
+  /** How each goal came about, in the order they were scored. */
+  goals?: Array<{ tick: number; text: string }>;
+  /** When we reached their final third and when they got a runner in behind us, to count either side of a change of plan. */
+  entryTicks?: number[];
+  behindTicks?: number[];
+  /** Per centre-back (index in the eleven): times an opponent ran at him with the ball and went past, and times he took it off one. */
+  takeOns?: Record<number, { beaten: number; stopped: number }>;
 }
 
 type Stage = 'meeting' | 'match1' | 'day' | 'match2' | 'monday';
@@ -291,6 +298,9 @@ export class Room {
   private wallTick = 0;
   /** The last tick at which something worth seeing at normal speed happened. */
   private lastBeatTick = -9999;
+  private lastShot: { tick: number; by: number; source: string } | null = null;
+  /** A forward currently running at one of our centre-backs: who, and since when. */
+  private takeOn: Record<number, { by: number; tick: number }> = {};
   private lastWalkMs: number | null = null;
   private whereTick = 0;
   private bell: { byId: string; untilMs: number } | null = null;
@@ -1287,6 +1297,8 @@ export class Room {
     this.run++;
     this.speed = 1;
     this.lastBeatTick = -9999;
+    this.lastShot = null;
+    this.takeOn = {};
     this.ballot = null;
     this.instruction = this.planView(null);
     this.lastAdvanceMs = null;
@@ -1478,7 +1490,11 @@ export class Room {
           // A duel worth a caption is worth a moment at normal speed; a header up front is not.
           if (rec.incidents.at(-1)!.rank >= 3) this.lastBeatTick = e.tick;
         }
+        if (e.type === 'shot') this.lastShot = { tick: e.tick, by: e.by, source: this.sourceOf(rec, e) };
+        if (e.type === 'entry' && e.team === 'home' && e.zone === 'third') (rec.entryTicks ??= []).push(e.tick);
+        if (e.type === 'received' && e.through && e.by >= 11) (rec.behindTicks ??= []).push(e.tick);
         addEvent(rec.stats, e);
+        if (e.type === 'goal') (rec.goals ??= []).push({ tick: e.tick, text: this.goalStory(rec, e.team, e.scorer, e.tick) });
         if (e.type === 'goal') {
           const team = e.team === 'home' ? this.def.home : this.def.away;
           this.addLog('goal', `Goal for ${team.name}: ${playerDef(this.def, e.scorer).name}. ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
@@ -1491,6 +1507,7 @@ export class Room {
           changed = true;
         }
       }
+      if (this.watchTakeOns(rec)) changed = true;
       // Something has just started: stop skipping in the middle of this moment.
       if (budget > 0 && this.pace() === 1) budget = 0;
       if ((budget === 0 && this.wallTick % FRAME_EVERY_TICKS === 0) || this.match.phase !== 'live') this.emitFrame();
@@ -1516,6 +1533,74 @@ export class Room {
       changed = true;
     }
     if (changed) this.listener?.roomChanged();
+  }
+
+  /** Where a shot came from, by the same rule the statistics use. */
+  private sourceOf(rec: FixtureRecord, e: { tick: number; by: number; header: boolean; dist: number }): string {
+    const team: TeamId = e.by < 11 ? 'home' : 'away';
+    if (e.header) return 'cross';
+    if (e.tick - rec.stats.lastBehind[team] <= 200) return 'behind';
+    if (e.tick - rec.stats.lastHighRegain[team] <= 200) return 'press';
+    return e.dist >= 22 ? 'long' : 'other';
+  }
+
+  /**
+   * How a goal came about, as the simulation knows it: the kind of chance, the moment that led
+   * to it if there was one, and what we were doing at the time. It reports the football's own
+   * chain of events; it does not say what a different vote would have done.
+   */
+  private goalStory(rec: FixtureRecord, team: TeamId, scorer: number, tick: number): string {
+    const name = playerDef(this.def, scorer).name;
+    const side = team === 'home' ? this.def.home.name : this.def.away.name;
+    const ours = team === 'home';
+    let source = this.lastShot && tick - this.lastShot.tick < 120 ? this.lastShot.source : 'other';
+    const how: Record<string, string> = {
+      behind: 'from a ball played in behind',
+      press: ours ? 'after we won the ball in their half' : 'after they won the ball in our half',
+      cross: 'with a header from a cross',
+      long: 'from distance',
+      other: 'from open play',
+    };
+    // The captioned moment that led to it, if one happened in the ten seconds before.
+    const lead = [...rec.incidents].reverse().find((i) => i.rank >= 2 && i.rank < 5 && tick - i.tick <= 200 && tick - i.tick >= 0);
+    // If what led to it was the ball being won high, that is the story, whatever else the move contained.
+    if (lead?.press && !ours && source !== 'cross') source = 'press';
+    const m = this.match;
+    const doing = rec.fixture === 1 ? (m.teamBuildup.home === 'long' ? 'going over their press' : m.teamBuildup.home === 'short' ? 'playing through their press' : '') : m.teamLine.home === 'deep' ? 'in a block' : 'pushed up and pressing';
+    return `${formatClock(matchClock(this.def, tick))} ${name} scored for ${side} ${how[source]}.${lead ? ` Just before it: ${lead.text}` : ''}${doing ? ` We were ${doing}.` : ''}`;
+  }
+
+  /**
+   * A forward running at one of our centre-backs with the ball: did he go past, or was he stopped?
+   * The statistics cannot see this (nothing is passed and nothing is headed), so it is watched here.
+   */
+  private watchTakeOns(rec: FixtureRecord): boolean {
+    const m = this.match;
+    const carrier = m.ball.mode === 'owned' && m.ball.ownerIdx >= 11 ? m.ball.ownerIdx : -1;
+    let noted = false;
+    for (let i = 1; i < 11; i++) {
+      if (!this.sc.centreBacks.includes(rec.xi[i] ?? '')) continue;
+      const t = this.takeOn[i];
+      const cb = m.players[i]!;
+      if (t && (carrier !== t.by || m.tick - t.tick > 3 * TICKS_PER_SECOND)) delete this.takeOn[i];
+      if (carrier < 0) continue;
+      const a = m.players[carrier]!;
+      const d = Math.hypot(a.x - cb.x, a.y - cb.y);
+      // He is in front of the defender, close, and inside our half: the duel is on.
+      if (!this.takeOn[i] && d < 2.4 && a.x > cb.x + 0.4 && a.x < 50) this.takeOn[i] = { by: carrier, tick: m.tick };
+      else if (this.takeOn[i] && a.x < cb.x - 1.3 && d < 6) {
+        delete this.takeOn[i];
+        const count = ((rec.takeOns ??= {})[i] ??= { beaten: 0, stopped: 0 });
+        count.beaten++;
+        const [who, him] = [playerDef(this.def, carrier).name, playerDef(this.def, i).name];
+        const clock = formatClock(matchClock(this.def, m.tick));
+        if (rec.incidents.length < 80) rec.incidents.push({ tick: m.tick, clock, text: `${who} ran at ${him} with the ball and went past him.`, rank: 4, duel: { who: i, text: `${who} goes past ${him}`, good: false } });
+        this.listener?.callout({ kind: 'duel', team: 'home', player: i, run: this.run, tick: m.tick, text: `${who} goes past ${him}`, good: false });
+        this.lastBeatTick = m.tick;
+        noted = true;
+      }
+    }
+    return noted;
   }
 
   /** Remember the moments a board would want to watch again, and say so on the pitch as they happen. */
@@ -1555,6 +1640,13 @@ export class Room {
       rank = 3;
       press = true;
       duel = { who: ours ? e.from : e.by, text: ours ? `${name(e.from)} loses it to ${name(e.by)}` : `${name(e.by)} wins it high`, good: false };
+    } else if (e.type === 'turnover' && e.to === 'home' && e.via === 'tackle' && ourCb(e.by) && e.from >= 11) {
+      // One of ours stood up to a man running at him.
+      text = `${name(e.by)} took the ball off ${name(e.from)}.`;
+      rank = 2;
+      duel = { who: e.by, text: `${name(e.by)} stops ${name(e.from)}`, good: true };
+      (((rec.takeOns ??= {})[e.by] ??= { beaten: 0, stopped: 0 })).stopped++;
+      delete this.takeOn[e.by];
     } else if (e.type === 'aerial' && ourCb(e.lost)) {
       text = `${name(e.lost)} lost a header to ${name(e.won)}.`;
       rank = 3;
@@ -1872,8 +1964,10 @@ export class Room {
       decided.push(`During the match it voted ${count(d)} to ${d.label.charAt(0).toLowerCase()}${d.label.slice(1)} at ${d.when} (proposed by ${d.proposer}).`);
     }
 
-    // What then happened. Counts only: whether a different choice would have changed it is for the board to argue.
+    // What then happened, as the football itself went: how each goal came, then what each centre-back did.
+    // It explains the chain of play. It never says what a different vote would have done.
     const happened: string[] = [];
+    for (const g of rec.goals ?? []) happened.push(g.text);
     rec.xi.forEach((id, i) => {
       if (!sc.centreBacks.includes(id)) return;
       const p = playerById(sc, id);
@@ -1881,8 +1975,21 @@ export class Room {
       const race = st.races[i] ?? { passes: 0, lost: 0 };
       const head = h.won + h.lost ? `contested ${h.won + h.lost} header${h.won + h.lost === 1 ? '' : 's'} and won ${h.won}` : 'did not contest a header';
       const run = behindLine(race);
-      happened.push(`${p.name} ${head}; ${run}.`);
+      const t = rec.takeOns?.[i];
+      const n = (k: number) => (k === 1 ? 'once' : k === 2 ? 'twice' : `${k} times`);
+      const duels = [t?.beaten ? `an opponent ran at him with the ball and went past ${n(t.beaten)}` : '', t?.stopped ? `he took the ball off a man running at him ${n(t.stopped)}` : ''].filter(Boolean).map((x) => `; ${x}`).join('');
+      happened.push(`${p.name} ${head}; ${run}${duels}.`);
     });
+    const shape = rec.instructions.find((x) => x.instruction.type === 'lineHeight');
+    if (rec.fixture === 2 && shape) {
+      // What the change of shape did to the two things it is supposed to change, either side of it.
+      const count = (ticks: number[] | undefined, after: boolean) => (ticks ?? []).filter((t) => (after ? t > shape.tick : t <= shape.tick)).length;
+      const what = shape.instruction.type === 'lineHeight' && shape.instruction.value === 'deep' ? 'dropping into a block' : 'pushing up to press';
+      const nTimes = (k: number) => (k === 0 ? 'never' : k === 1 ? 'once' : k === 2 ? 'twice' : `${k} times`);
+      happened.push(
+        `Before ${what} at ${formatClock(matchClock(def, shape.tick))}, ${def.away.name} got a runner onto a ball in behind ${nTimes(count(rec.behindTicks, false))} and we reached their final third ${nTimes(count(rec.entryTicks, false))}; after it, ${nTimes(count(rec.behindTicks, true))} and ${nTimes(count(rec.entryTicks, true))}.`,
+      );
+    }
     if (rec.fixture === 1 && st.away.highRegains !== undefined) {
       // The thing Tuesday's vote could change, counted either side of the vote if there was one.
       const n = st.away.highRegains;

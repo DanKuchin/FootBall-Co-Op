@@ -340,8 +340,8 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                   </tbody>
                 </table>
                 <p className="muted small">
-                  The left column is what your votes caused. The right is one spell of football: whether a different vote
-                  would have changed it is for you to argue.
+                  Left: what you decided. Right: how the football went. Whether a different vote would have changed it is
+                  yours to argue.
                 </p>
                 <div className="review-actions">
                   {review.next === 'clubday' ? (

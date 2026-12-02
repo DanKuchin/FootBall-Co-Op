@@ -2239,3 +2239,28 @@ details[open] > summary.judge-name::after {
 :root[lang='ru'] .btn {
   letter-spacing: 0;
 }
+
+/* Right to left: the arrows on things that open point the other way, and the scoreboard, room code and clocks keep their order. */
+:root[dir='rtl'] details > summary.plate::after,
+:root[dir='rtl'] details > summary.eyebrow::after,
+:root[dir='rtl'] details > summary.judge-name::after {
+  content: ' ◂';
+}
+:root[dir='rtl'] details[open] > summary.plate::after,
+:root[dir='rtl'] details[open] > summary.eyebrow::after,
+:root[dir='rtl'] details[open] > summary.judge-name::after {
+  content: ' ▾';
+}
+:root[dir='rtl'] .led,
+:root[dir='rtl'] .boardroom,
+:root[dir='rtl'] .diagrams,
+:root[dir='rtl'] .trust-bar,
+:root[dir='rtl'] .timer {
+  direction: ltr;
+}
+:root[dir='rtl'] .plaque strong,
+:root[dir='rtl'] .meeting-clock strong,
+:root[dir='rtl'] time {
+  unicode-bidi: isolate;
+  direction: ltr;
+}

@@ -521,20 +521,4 @@ export const en = {
     onToMonday: 'On to Monday',
     replay: 'Replay',
   },
-
-  /**
-   * The pitch itself. Not wired up yet: the pitch is drawn elsewhere
-   * (client/src/pitch) and still carries these in English. Its banners are
-   * drawn in a pixel alphabet that has only Latin capitals.
-   */
-  pitch: {
-    label: 'Live match pitch. Click to point at a spot for the other board members.',
-    instructionSent: 'INSTRUCTION SENT TO THE PLAYERS',
-    goal: 'GOAL!',
-    saved: 'SAVED',
-    parried: 'PUSHED AWAY',
-    post: 'OFF THE POST',
-    blocked: 'BLOCKED',
-    wide: 'OFF TARGET',
-  },
 };

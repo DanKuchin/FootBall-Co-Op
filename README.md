@@ -21,6 +21,34 @@ are proposed at the meeting table. With voice on, you hear whoever is standing
 at the same station as you, and everyone when a vote is called, the bell is
 rung, or a match kicks off.
 
+## Languages
+
+The game is played in English, Hebrew or Russian. The language is chosen on
+the first screen when a room is created, and everyone who joins that room
+plays in it: reports, votes, the review, the minutes, the supporters, the
+captions on the pitch, the names. A room keeps its language when it is saved.
+
+The Hebrew and Russian versions are not sentence-for-sentence translations.
+Each is the same game written the way it would be said in that language:
+its own plurals and agreement, its own football words, names transliterated,
+money written its way (`£5.2m`, `£5.2 מיליון`, `£5,2 млн`). Hebrew runs right
+to left; the pitch does not mirror. `docs/translation-notes.md` has the
+names, the vocabulary and the rules, and is where to start for a fourth
+language.
+
+| Where | What |
+|---|---|
+| `server/src/text/{en,he,ru}.ts` | Every sentence the server says, one phrasebook per language |
+| `client/src/i18n/{en,he,ru}.ts` | Every word the screens say on their own |
+| `client/src/pitch/words.ts`, `pixelFont.ts` | The pitch's own banners and boards, and a pixel alphabet with Latin, Cyrillic and Hebrew letters |
+| `scenario/rescue/names.{he,ru}.json` | How each language writes the clubs, the players and the scenario's own sentences |
+| `scenario/demos/thursday.v1.{he,ru}.save.json` | The Thursday demo, saved in each language (`npm run demo:make -- he`) |
+
+`playtest/languages.cjs` plays a short week in each language without reading
+a word (every control is found by its test id), checks that no screen has a
+word left in the wrong alphabet, and saves the screens for someone who reads
+the language to look at.
+
 ## Run it
 
 Requires Node 22.13 or newer (it uses Node's built-in SQLite).
@@ -206,6 +234,7 @@ proxy that forwards WebSockets, with `DATA_DIR` on persistent storage.
 | `client/` | React UI and the Phaser pixel-art pitch |
 | `client/src/room/` | The walkable boardroom: its pixel art, the canvas, the station panels |
 | `client/src/voice.ts` | Voice: one connection per other member, with a separate volume for each |
+| `client/src/i18n/`, `server/src/text/` | The game's words in each language |
 | `playtest/` | Scripted sessions for checking a build, and a remote control for playing two seats by hand |
 | `docs/` | The balance report and kept playtest records |
 

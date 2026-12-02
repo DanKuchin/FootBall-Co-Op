@@ -1,0 +1,1500 @@
+{
+ "saveVersion": 6,
+ "lang": "he",
+ "code": "DEMO",
+ "scenarioId": "captain-decision",
+ "scenarioVersion": 2,
+ "phase": "review",
+ "members": [],
+ "club": {
+  "cashK": 4000,
+  "trust": 51,
+  "said": [
+   {
+    "delta": 1,
+    "text": "מילפילד 2, קסלטון אתלטיק 2. בתחתית הטבלה, נקודה זו נקודה."
+   }
+  ],
+  "rivalSeed": 990019,
+  "roster": [
+   "pryce",
+   "adeyemi",
+   "hallam",
+   "brennan",
+   "soto",
+   "finch",
+   "marlow",
+   "okoro",
+   "vance",
+   "dacre",
+   "lindqvist",
+   "reyes"
+  ],
+  "bid": "expired",
+  "firm": "expired",
+  "lead": "gone",
+  "leadWillBeAvailable": false,
+  "promise": "made",
+  "promiseResponse": "",
+  "loan": "none",
+  "playerStanding": "",
+  "playerLastWord": "",
+  "training": null,
+  "dayMs": 0,
+  "dayClosesAtMs": 240000,
+  "meetingMs": 15200,
+  "deadlineAtMs": 0,
+  "leadNewsAtMs": 15000,
+  "closesAtMs": 15200,
+  "deadlinePassed": true,
+  "closed": true,
+  "ledger": [
+   {
+    "label": "קופת הרכש בפתיחת החלון",
+    "amountK": 4000
+   }
+  ]
+ },
+ "xi": [
+  "pryce",
+  "adeyemi",
+  "hallam",
+  "brennan",
+  "soto",
+  "finch",
+  "marlow",
+  "okoro",
+  "vance",
+  "dacre",
+  "lindqvist"
+ ],
+ "captainId": "hallam",
+ "xiNotes": {},
+ "fixture": 1,
+ "records": [
+  {
+   "fixture": 1,
+   "xi": [
+    "pryce",
+    "adeyemi",
+    "hallam",
+    "brennan",
+    "soto",
+    "finch",
+    "marlow",
+    "okoro",
+    "vance",
+    "dacre",
+    "lindqvist"
+   ],
+   "captainId": "hallam",
+   "freshness": {},
+   "training": null,
+   "instructions": [],
+   "incidents": [
+    {
+     "tick": 1251,
+     "clock": "49:41",
+     "text": "האלאם הפסיד במאבק אוויר לברנדט.",
+     "rank": 3,
+     "duel": {
+      "who": 2,
+      "text": "האלאם מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      2,
+      20
+     ]
+    },
+    {
+     "tick": 1782,
+     "clock": "51:40",
+     "text": "ברנן הפסיד במאבק אוויר לברנדט.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "ברנן מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      3,
+      20
+     ]
+    },
+    {
+     "tick": 1794,
+     "clock": "51:43",
+     "text": "ברנדט חתך מסירה של ברנן בחצי שלנו.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "ברנן מאבד כדור לברנדט",
+      "good": false
+     },
+     "press": true,
+     "players": [
+      20,
+      3
+     ]
+    },
+    {
+     "tick": 2460,
+     "clock": "54:13",
+     "text": "קסטלן חתך מסירה של אוקורו בחצי שלנו.",
+     "rank": 3,
+     "duel": {
+      "who": 7,
+      "text": "אוקורו מאבד כדור לקסטלן",
+      "good": false
+     },
+     "press": true,
+     "players": [
+      16,
+      7
+     ]
+    },
+    {
+     "tick": 3152,
+     "clock": "56:49",
+     "text": "ברנן הפסיד במאבק אוויר לברנדט.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "ברנן מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      3,
+      20
+     ]
+    },
+    {
+     "tick": 3375,
+     "clock": "57:39",
+     "text": "האלאם הפסיד במאבק אוויר לברנדט.",
+     "rank": 3,
+     "duel": {
+      "who": 2,
+      "text": "האלאם מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      2,
+      20
+     ]
+    },
+    {
+     "tick": 3604,
+     "clock": "58:30",
+     "text": "לינדקוויסט הפסיד במאבק אוויר בחוד לרואו.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מפסיד באוויר",
+      "good": false
+     },
+     "players": [
+      10,
+      13
+     ]
+    },
+    {
+     "tick": 4238,
+     "clock": "60:53",
+     "text": "איסטון ברח לעומק בצד של ברנן.",
+     "rank": 4,
+     "duel": {
+      "who": 3,
+      "text": "איסטון בורח לעומק בצד של ברנן",
+      "good": false
+     },
+     "players": [
+      19,
+      3
+     ]
+    },
+    {
+     "tick": 4359,
+     "clock": "61:20",
+     "text": "ברנדט חתך מסירה של פרייס בחצי שלנו.",
+     "rank": 3,
+     "duel": {
+      "who": 0,
+      "text": "פרייס מאבד כדור לברנדט",
+      "good": false
+     },
+     "press": true,
+     "players": [
+      20,
+      0
+     ]
+    },
+    {
+     "tick": 4550,
+     "clock": "62:03",
+     "text": "האלאם ניצח במאבק אוויר מול איסטון.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "האלאם לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      2,
+      19
+     ]
+    },
+    {
+     "tick": 4801,
+     "clock": "63:00",
+     "text": "האלאם ניצח במאבק אוויר מול ברנדט.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "האלאם לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      2,
+      20
+     ]
+    },
+    {
+     "tick": 4813,
+     "clock": "63:02",
+     "text": "האלאם הגיע ראשון לכדור לעומק.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "האלאם מגיע ראשון",
+      "good": true
+     },
+     "players": [
+      2
+     ]
+    },
+    {
+     "tick": 5093,
+     "clock": "64:05",
+     "text": "דייקר הפסיד במאבק אוויר בחוד לקסטלן.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "דייקר מפסיד באוויר",
+      "good": false
+     },
+     "players": [
+      9,
+      16
+     ]
+    },
+    {
+     "tick": 5797,
+     "clock": "66:44",
+     "text": "לינדקוויסט ניצח במאבק אוויר בחוד מול טנאקה.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מנצח באוויר",
+      "good": true
+     },
+     "players": [
+      10,
+      12
+     ]
+    },
+    {
+     "tick": 5889,
+     "clock": "67:05",
+     "text": "דייקר הפסיד במאבק אוויר בחוד לאיבקווה.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "דייקר מפסיד באוויר",
+      "good": false
+     },
+     "players": [
+      9,
+      14
+     ]
+    },
+    {
+     "tick": 6000,
+     "clock": "67:30",
+     "text": "דייקר ניצח במאבק אוויר בחוד מול הלורן.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "דייקר מנצח באוויר",
+      "good": true
+     },
+     "players": [
+      9,
+      15
+     ]
+    },
+    {
+     "tick": 6010,
+     "clock": "67:32",
+     "text": "דייקר כבש למילפילד.",
+     "rank": 5,
+     "players": [
+      9
+     ]
+    },
+    {
+     "tick": 6231,
+     "clock": "68:21",
+     "text": "חילוץ כדור של קסלטון אתלטיק בחצי שלנו.",
+     "rank": 3,
+     "duel": {
+      "who": 21,
+      "text": "סאר מחלץ גבוה",
+      "good": false
+     },
+     "press": true,
+     "players": []
+    },
+    {
+     "tick": 6577,
+     "clock": "69:39",
+     "text": "לינדקוויסט הפסיד במאבק אוויר בחוד לרואו.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מפסיד באוויר",
+      "good": false
+     },
+     "players": [
+      10,
+      13
+     ]
+    },
+    {
+     "tick": 6795,
+     "clock": "70:28",
+     "text": "ברנן ניצח במאבק אוויר מול ברנדט.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "ברנן לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      3,
+      20
+     ]
+    },
+    {
+     "tick": 6983,
+     "clock": "71:11",
+     "text": "האלאם הפסיד במאבק אוויר לאיסטון.",
+     "rank": 3,
+     "duel": {
+      "who": 2,
+      "text": "האלאם מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      2,
+      19
+     ]
+    },
+    {
+     "tick": 7152,
+     "clock": "71:49",
+     "text": "חילוץ כדור של קסלטון אתלטיק בחצי שלנו.",
+     "rank": 3,
+     "duel": {
+      "who": 17,
+      "text": "ויטלוק מחלץ גבוה",
+      "good": false
+     },
+     "press": true,
+     "players": []
+    },
+    {
+     "tick": 7167,
+     "clock": "71:52",
+     "text": "ויטלוק רץ עם הכדור על האלאם ועבר אותו.",
+     "rank": 4,
+     "duel": {
+      "who": 2,
+      "text": "ויטלוק עובר את האלאם",
+      "good": false
+     },
+     "players": [
+      17,
+      2
+     ]
+    },
+    {
+     "tick": 7553,
+     "clock": "73:19",
+     "text": "ברנן ניצח במאבק אוויר מול ויטלוק.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "ברנן לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      3,
+      17
+     ]
+    },
+    {
+     "tick": 7625,
+     "clock": "73:35",
+     "text": "האלאם הפסיד במאבק אוויר לברנדט.",
+     "rank": 3,
+     "duel": {
+      "who": 2,
+      "text": "האלאם מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      2,
+      20
+     ]
+    },
+    {
+     "tick": 8153,
+     "clock": "75:34",
+     "text": "לינדקוויסט ניצח במאבק אוויר בחוד מול רואו.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מנצח באוויר",
+      "good": true
+     },
+     "players": [
+      10,
+      13
+     ]
+    },
+    {
+     "tick": 8624,
+     "clock": "77:20",
+     "text": "לינדקוויסט ניצח במאבק אוויר בחוד מול רואו.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מנצח באוויר",
+      "good": true
+     },
+     "players": [
+      10,
+      13
+     ]
+    },
+    {
+     "tick": 8805,
+     "clock": "78:01",
+     "text": "האלאם ניצח במאבק אוויר מול מורו.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "האלאם לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      2,
+      18
+     ]
+    },
+    {
+     "tick": 8949,
+     "clock": "78:33",
+     "text": "לינדקוויסט הפסיד במאבק אוויר בחוד לאיבקווה.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מפסיד באוויר",
+      "good": false
+     },
+     "players": [
+      10,
+      14
+     ]
+    },
+    {
+     "tick": 8988,
+     "clock": "78:42",
+     "text": "ברנן ניצח במאבק אוויר מול ברנדט.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "ברנן לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      3,
+      20
+     ]
+    },
+    {
+     "tick": 9292,
+     "clock": "79:50",
+     "text": "האלאם הפסיד במאבק אוויר לטנאקה.",
+     "rank": 3,
+     "duel": {
+      "who": 2,
+      "text": "האלאם מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      2,
+      12
+     ]
+    },
+    {
+     "tick": 9462,
+     "clock": "80:28",
+     "text": "ברנדט כבש לקסלטון אתלטיק.",
+     "rank": 6,
+     "players": [
+      20
+     ]
+    },
+    {
+     "tick": 9730,
+     "clock": "81:29",
+     "text": "דייקר ניצח במאבק אוויר בחוד מול הלורן.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "דייקר מנצח באוויר",
+      "good": true
+     },
+     "players": [
+      9,
+      15
+     ]
+    },
+    {
+     "tick": 10012,
+     "clock": "82:32",
+     "text": "חילוץ כדור של קסלטון אתלטיק בחצי שלנו.",
+     "rank": 3,
+     "duel": {
+      "who": 17,
+      "text": "ויטלוק מחלץ גבוה",
+      "good": false
+     },
+     "press": true,
+     "players": []
+    },
+    {
+     "tick": 10710,
+     "clock": "85:09",
+     "text": "סאר ברח לעומק בצד של האלאם.",
+     "rank": 4,
+     "duel": {
+      "who": 2,
+      "text": "סאר בורח לעומק בצד של האלאם",
+      "good": false
+     },
+     "players": [
+      21,
+      2
+     ]
+    },
+    {
+     "tick": 10862,
+     "clock": "85:43",
+     "text": "לינדקוויסט ניצח במאבק אוויר בחוד מול טנאקה.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מנצח באוויר",
+      "good": true
+     },
+     "players": [
+      10,
+      12
+     ]
+    },
+    {
+     "tick": 11418,
+     "clock": "87:49",
+     "text": "לינדקוויסט הפסיד במאבק אוויר בחוד לרואו.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "לינדקוויסט מפסיד באוויר",
+      "good": false
+     },
+     "players": [
+      10,
+      13
+     ]
+    },
+    {
+     "tick": 11595,
+     "clock": "88:28",
+     "text": "האלאם ניצח במאבק אוויר מול טנאקה.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "האלאם לוקח את הנגיחה",
+      "good": true
+     },
+     "players": [
+      2,
+      12
+     ]
+    },
+    {
+     "tick": 11765,
+     "clock": "89:07",
+     "text": "ברנן הפסיד במאבק אוויר לויטלוק.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "ברנן מפסיד בנגיחה",
+      "good": false
+     },
+     "players": [
+      3,
+      17
+     ]
+    }
+   ],
+   "stats": {
+    "home": {
+     "passes": 94,
+     "crosses": 20,
+     "longBalls": 4,
+     "throughAttempts": 0,
+     "throughCompleted": 0,
+     "thirdEntries": 24,
+     "boxEntries": 6,
+     "shots": 8,
+     "longShots": 2,
+     "xg": 0.5119304937468153,
+     "goals": 1,
+     "headersWon": 21,
+     "headersLost": 17,
+     "noGoal": 0.5873737840358185,
+     "shotValues": [
+      0.065,
+      0.051596058939413166,
+      0.1150092162428116,
+      0.03712718351248037,
+      0.03488604542656838,
+      0.09315067837468625,
+      0.05696142781823388,
+      0.058199883432621675
+     ],
+     "highRegains": 3,
+     "corners": 6,
+     "fouls": 2,
+     "yellows": 0,
+     "offsides": 0,
+     "penalties": 0,
+     "sources": {
+      "behind": {
+       "shots": 0,
+       "xg": 0
+      },
+      "press": {
+       "shots": 0,
+       "xg": 0
+      },
+      "cross": {
+       "shots": 6,
+       "xg": 0.40980331023433497
+      },
+      "long": {
+       "shots": 2,
+       "xg": 0.10212718351248037
+      },
+      "other": {
+       "shots": 0,
+       "xg": 0
+      }
+     }
+    },
+    "away": {
+     "passes": 91,
+     "crosses": 7,
+     "longBalls": 11,
+     "throughAttempts": 5,
+     "throughCompleted": 2,
+     "thirdEntries": 22,
+     "boxEntries": 6,
+     "shots": 8,
+     "longShots": 4,
+     "xg": 0.6241156740432385,
+     "goals": 1,
+     "headersWon": 17,
+     "headersLost": 21,
+     "noGoal": 0.5165496782225992,
+     "shotValues": [
+      0.027101419328890052,
+      0.14061943001405638,
+      0.14704998561382945,
+      0.037832064259211914,
+      0.12461809205192334,
+      0.04544466962618754,
+      0.036450013149139815,
+      0.065
+     ],
+     "highRegains": 6,
+     "corners": 4,
+     "fouls": 8,
+     "yellows": 1,
+     "offsides": 1,
+     "penalties": 0,
+     "sources": {
+      "behind": {
+       "shots": 1,
+       "xg": 0.14061943001405638
+      },
+      "press": {
+       "shots": 1,
+       "xg": 0.037832064259211914
+      },
+      "cross": {
+       "shots": 1,
+       "xg": 0.04544466962618754
+      },
+      "long": {
+       "shots": 3,
+       "xg": 0.12855143247802986
+      },
+      "other": {
+       "shots": 2,
+       "xg": 0.2716680776657528
+      }
+     }
+    },
+    "headers": {
+     "0": {
+      "won": 1,
+      "lost": 0
+     },
+     "1": {
+      "won": 4,
+      "lost": 0
+     },
+     "2": {
+      "won": 4,
+      "lost": 5
+     },
+     "3": {
+      "won": 3,
+      "lost": 3
+     },
+     "4": {
+      "won": 0,
+      "lost": 1
+     },
+     "5": {
+      "won": 0,
+      "lost": 1
+     },
+     "6": {
+      "won": 2,
+      "lost": 0
+     },
+     "7": {
+      "won": 1,
+      "lost": 1
+     },
+     "9": {
+      "won": 2,
+      "lost": 2
+     },
+     "10": {
+      "won": 4,
+      "lost": 4
+     },
+     "12": {
+      "won": 1,
+      "lost": 3
+     },
+     "13": {
+      "won": 3,
+      "lost": 2
+     },
+     "14": {
+      "won": 2,
+      "lost": 1
+     },
+     "15": {
+      "won": 1,
+      "lost": 2
+     },
+     "16": {
+      "won": 1,
+      "lost": 1
+     },
+     "17": {
+      "won": 1,
+      "lost": 1
+     },
+     "18": {
+      "won": 1,
+      "lost": 2
+     },
+     "19": {
+      "won": 2,
+      "lost": 1
+     },
+     "20": {
+      "won": 5,
+      "lost": 4
+     },
+     "21": {
+      "won": 0,
+      "lost": 4
+     }
+    },
+    "races": {
+     "1": {
+      "passes": 1,
+      "lost": 0,
+      "won": 0,
+      "keeper": 0,
+      "cutOut": 0,
+      "dead": 1,
+      "chances": 0,
+      "xg": 0
+     },
+     "2": {
+      "passes": 3,
+      "lost": 1,
+      "won": 1,
+      "keeper": 0,
+      "cutOut": 0,
+      "dead": 1,
+      "chances": 0,
+      "xg": 0
+     },
+     "3": {
+      "passes": 1,
+      "lost": 1,
+      "won": 0,
+      "keeper": 0,
+      "cutOut": 0,
+      "dead": 0,
+      "chances": 0,
+      "xg": 0
+     }
+    },
+    "pending": null,
+    "lastBehind": {
+     "home": -9999,
+     "away": 10710
+    },
+    "lastHighRegain": {
+     "home": 9010,
+     "away": 10012
+    }
+   },
+   "score": {
+    "home": 2,
+    "away": 2
+   },
+   "distances": [
+    903,
+    2838,
+    2454,
+    2660,
+    2812,
+    3072,
+    2842,
+    2849,
+    3107,
+    2687,
+    2561
+   ],
+   "finished": true,
+   "engine": 5,
+   "seed": 31432039,
+   "spellSec": 600,
+   "clockRate": 4.5,
+   "startClockSec": 2700,
+   "entryTicks": [
+    443,
+    712,
+    1000,
+    1457,
+    2624,
+    3478,
+    3938,
+    4710,
+    4845,
+    5481,
+    5797,
+    6473,
+    7323,
+    7726,
+    8082,
+    8476,
+    8897,
+    9046,
+    9106,
+    9667,
+    10565,
+    10825,
+    11207,
+    11954
+   ],
+   "behindTicks": [
+    4238,
+    10710
+   ],
+   "goals": [
+    {
+     "tick": 6010,
+     "text": "67:32 דייקר (מיל) · מבעיטה חופשית · יצאנו במסירות"
+    },
+    {
+     "tick": 9462,
+     "text": "80:28 ברנדט (קסל) · מרחוק · האלאם הפסיד במאבק אוויר לטנאקה · יצאנו במסירות"
+    }
+   ],
+   "takeOns": {
+    "2": {
+     "beaten": 1,
+     "stopped": 0
+    }
+   }
+  }
+ ],
+ "freshness": {},
+ "dayEvidence": [],
+ "mondayEvidence": [],
+ "prefs": {},
+ "usage": {},
+ "clipsShown": [],
+ "match": {
+  "version": 1,
+  "tick": 12000,
+  "phase": "finished",
+  "durationTicks": 12000,
+  "rng": -1509231604,
+  "score": {
+   "home": 2,
+   "away": 2
+  },
+  "possession": "away",
+  "players": [
+   {
+    "x": 15.973780687480717,
+    "y": 34.661544086171006,
+    "vx": -0.4932596066805724,
+    "vy": 0.3757872318917391,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 7089,
+    "dist": 902.9544314325741
+   },
+   {
+    "x": 65.69625593791444,
+    "y": 7.510124723202725,
+    "vx": 5.153530197042058,
+    "vy": 2.089609880875263,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 10733,
+    "dist": 2838.4554684892364
+   },
+   {
+    "x": 56.98732529010466,
+    "y": 27.297532532054873,
+    "vx": 2.0011787106546017,
+    "vy": 1.4923012383341623,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 9971,
+    "dist": 2453.825678133354
+   },
+   {
+    "x": 57.24677437683358,
+    "y": 41.749580788935,
+    "vx": 2.8451956822141535,
+    "vy": 1.6442027029629531,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11117,
+    "dist": 2659.815515453259
+   },
+   {
+    "x": 60.64148347199249,
+    "y": 58.64919071041398,
+    "vx": 6.149172319131962,
+    "vy": 2.3182604314161694,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 8376,
+    "dist": 2812.223950454393
+   },
+   {
+    "x": 76.49549424040083,
+    "y": 7.042502883247754,
+    "vx": 5.675785599562455,
+    "vy": 0.3011414598065568,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11900,
+    "dist": 3071.6852687698665
+   },
+   {
+    "x": 73.34397875602664,
+    "y": 24.598845348843405,
+    "vx": 4.7901078522730325,
+    "vy": 2.0854490629603366,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11312,
+    "dist": 2841.5457905703665
+   },
+   {
+    "x": 73.46463544033148,
+    "y": 43.283287096431415,
+    "vx": 5.064710011635693,
+    "vy": 1.7259042366088042,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 10524,
+    "dist": 2849.053349704386
+   },
+   {
+    "x": 80.45977357993888,
+    "y": 61.016887757022765,
+    "vx": 5.547944703048724,
+    "vy": 1.4728521064293478,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 10571,
+    "dist": 3106.882445149968
+   },
+   {
+    "x": 83.87392481062037,
+    "y": 26.086018766417425,
+    "vx": 4.662547473155742,
+    "vy": 3.2335268671514648,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11928,
+    "dist": 2687.127253413253
+   },
+   {
+    "x": 84.13907397326092,
+    "y": 40.079228285852714,
+    "vx": 4.545086350678555,
+    "vy": 2.005331974816137,
+    "lineHeight": "high",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11998,
+    "dist": 2561.3718164936963
+   },
+   {
+    "x": 102.49999811763384,
+    "y": 35.38711806886479,
+    "vx": 0.000007985795832610165,
+    "vy": 0.7196136605859849,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 8849,
+    "dist": 892.9533044636247
+   },
+   {
+    "x": 86.34413242789842,
+    "y": 56.38837636238946,
+    "vx": -0.18232924861498018,
+    "vy": 1.9670311923402444,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 10875,
+    "dist": 2694.4228043196044
+   },
+   {
+    "x": 84.037702125167,
+    "y": 39.247265057421714,
+    "vx": 1.0503753501275501,
+    "vy": 0.9218277222474388,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 12016,
+    "dist": 2518.254602771588
+   },
+   {
+    "x": 88.29705590871069,
+    "y": 29.919101385124737,
+    "vx": -0.3455718399684396,
+    "vy": 2.052721445460773,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 8965,
+    "dist": 2561.874586374229
+   },
+   {
+    "x": 86.3708118309912,
+    "y": 15.242170193211534,
+    "vx": -0.33249606432404566,
+    "vy": 1.1190238712938207,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 9743,
+    "dist": 2827.1852336843326
+   },
+   {
+    "x": 76.00761881629843,
+    "y": 43.94407952819481,
+    "vx": 2.592164307642612,
+    "vy": -1.0559698706594696,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 10086,
+    "dist": 2645.3186036700067
+   },
+   {
+    "x": 74.66283688214891,
+    "y": 31.98429385956873,
+    "vx": 0.28782897366355387,
+    "vy": 3.0575819444374623,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11781,
+    "dist": 2499.529271093758
+   },
+   {
+    "x": 75.8285780877965,
+    "y": 22.070537943238577,
+    "vx": -1.2998189127259274,
+    "vy": 2.786191135194856,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11077,
+    "dist": 2697.951642938013
+   },
+   {
+    "x": 57.609892326663704,
+    "y": 51.81656660471374,
+    "vx": 2.158264354347335,
+    "vy": 2.812434837148069,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 10124,
+    "dist": 2752.9635476707244
+   },
+   {
+    "x": 56.19928088914115,
+    "y": 32.2760527847777,
+    "vx": 2.4712552019671765,
+    "vy": 2.0437498363567297,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11809,
+    "dist": 2244.7636019089296
+   },
+   {
+    "x": 59.993737639913356,
+    "y": 13.532134813371467,
+    "vx": 1.8684178916749214,
+    "vy": 2.6140523603087367,
+    "lineHeight": "mid",
+    "pendingLineHeight": null,
+    "adoptAtTick": 0,
+    "immuneUntilTick": 11880,
+    "dist": 2698.7634546390354
+   }
+  ],
+  "ball": {
+   "x": 84.48866268960165,
+   "y": 39.643035911988825,
+   "vx": 0,
+   "vy": 0,
+   "mode": "owned",
+   "ownerIdx": 13,
+   "lastTouchIdx": 13,
+   "targetIdx": -1,
+   "destX": 82.13652056889069,
+   "destY": 39.14498420722161,
+   "startTick": 11967,
+   "arriveTick": 11988,
+   "lofted": false,
+   "through": false,
+   "cross": false,
+   "markerIdx": -1,
+   "aerialDone": false,
+   "shot": null,
+   "noTouchIdx": -1,
+   "noTouchUntilTick": 11991,
+   "setPiece": false
+  },
+  "teamLine": {
+   "home": "high",
+   "away": "mid"
+  },
+  "teamBuildup": {
+   "home": "short",
+   "away": "mixed"
+  },
+  "pressers": [
+   10,
+   -1
+  ],
+  "decisionAtTick": 12010,
+  "restart": null,
+  "zoneLevel": 0,
+  "reactFromTick": 10677,
+  "appliedInstructionIds": [],
+  "booked": [
+   21
+  ]
+ },
+ "run": 2,
+ "instruction": {
+  "lineHeight": "high",
+  "buildup": "short",
+  "title": "היציאה מאחור",
+  "options": [
+   {
+    "label": "לצאת במסירות דרך הלחץ",
+    "terms": "מסירות קצרות מאחור. כשזה עובד הכדור נשאר אצלנו, וכשלא, מאבדים אותו ליד השער שלנו.",
+    "active": true
+   },
+   {
+    "label": "כדור ארוך מעל הלחץ",
+    "terms": "כדור ארוך לחלוץ המרכזי. מדלגים על הלחץ שלהם; צריך לנצח בנגיחה ובכדור השני.",
+    "active": false
+   }
+  ],
+  "decidedBy": null
+ },
+ "shared": [],
+ "decisions": [
+  {
+   "stage": "meeting",
+   "actionId": "bid.accept",
+   "label": "למכור את האלאם להארבור סיטי",
+   "passed": false,
+   "voided": false,
+   "proposer": "Chair",
+   "votes": [
+    {
+     "name": "Chair",
+     "choice": "yes"
+    },
+    {
+     "name": "Deputy",
+     "choice": "no"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "meeting",
+   "actionId": "promise.make",
+   "label": "להבטיח לרייס מקום בהרכב",
+   "passed": true,
+   "voided": false,
+   "proposer": "Chair",
+   "votes": [
+    {
+     "name": "Chair",
+     "choice": "yes"
+    },
+    {
+     "name": "Deputy",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  },
+  {
+   "stage": "meeting",
+   "actionId": "meeting.close",
+   "label": "להקדים את הדדליין לעכשיו",
+   "passed": true,
+   "voided": false,
+   "proposer": "Chair",
+   "votes": [
+    {
+     "name": "Chair",
+     "choice": "yes"
+    },
+    {
+     "name": "Deputy",
+     "choice": "yes"
+    }
+   ],
+   "when": "00:00"
+  }
+ ],
+ "lastBallot": {
+  "sway": [],
+  "id": "DEMO-1-3",
+  "actionId": "meeting.close",
+  "label": "להקדים את הדדליין לעכשיו",
+  "terms": "עוצר את השעון. הצעות פתוחות פוקעות; אחר כך זנקט אורל עונה לגבי ורגה.",
+  "proposerId": "6RCkquOz",
+  "eligible": [
+   "6RCkquOz",
+   "uY2ydVQM"
+  ],
+  "threshold": 2,
+  "votes": {
+   "6RCkquOz": "yes",
+   "uY2ydVQM": "yes"
+  },
+  "status": "passed",
+  "openedAtMs": 1000000,
+  "expiresAtMs": 1045000,
+  "openedClockSec": 2700,
+  "reason": "threshold"
+ },
+ "ballotWasOpen": false,
+ "log": [
+  {
+   "seq": 1,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Chair עכשיו בהנהלה."
+  },
+  {
+   "seq": 2,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "Deputy עכשיו בהנהלה."
+  },
+  {
+   "seq": 3,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "הישיבה נפתחה ע\"י Chair. הארבור סיטי רוצה תשובה בתוך 5 דקות."
+  },
+  {
+   "seq": 4,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "הצעה של Chair: למכור את האלאם להארבור סיטי."
+  },
+  {
+   "seq": 5,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "לא אושר 1–1: למכור את האלאם להארבור סיטי. שום דבר לא משתנה."
+  },
+  {
+   "seq": 6,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "הצעה של Chair: להבטיח לרייס מקום בהרכב."
+  },
+  {
+   "seq": 7,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "אושר 2–0: להבטיח לרייס מקום בהרכב."
+  },
+  {
+   "seq": 8,
+   "stamp": "00:00",
+   "kind": "vote",
+   "text": "הצעה של Chair: להקדים את הדדליין לעכשיו."
+  },
+  {
+   "seq": 9,
+   "stamp": "00:00",
+   "kind": "tactic",
+   "text": "אושר 2–0: להקדים את הדדליין לעכשיו."
+  },
+  {
+   "seq": 10,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "הדדליין עבר. הארבור סיטי משכה את ההצעה; האלאם נשאר."
+  },
+  {
+   "seq": 11,
+   "stamp": "00:00",
+   "kind": "room",
+   "text": "מדוקס חתם במועדון אחר."
+  },
+  {
+   "seq": 12,
+   "stamp": "00:15",
+   "kind": "room",
+   "text": "זנקט אורל החליטה להשאיר את ורגה."
+  },
+  {
+   "seq": 13,
+   "stamp": "00:15",
+   "kind": "room",
+   "text": "כולם מוכנים: יוצאים למשחק."
+  },
+  {
+   "seq": 14,
+   "stamp": "45:00",
+   "kind": "match",
+   "text": "ההרכב בלי שינוי."
+  },
+  {
+   "seq": 15,
+   "stamp": "45:00",
+   "kind": "match",
+   "text": "Chair: מתחילים את המשחק."
+  },
+  {
+   "seq": 16,
+   "stamp": "53:38",
+   "kind": "match",
+   "text": "53:38 כרטיס צהוב לסאר (קסל), עבירה על אדיימי."
+  },
+  {
+   "seq": 17,
+   "stamp": "67:32",
+   "kind": "goal",
+   "text": "שער למילפילד: דייקר. מיל 2–1 קסל."
+  },
+  {
+   "seq": 18,
+   "stamp": "80:28",
+   "kind": "goal",
+   "text": "שער לקסלטון אתלטיק: ברנדט. מיל 2–2 קסל."
+  },
+  {
+   "seq": 19,
+   "stamp": "90:00",
+   "kind": "match",
+   "text": "סיום: מיל 2–2 קסל."
+  },
+  {
+   "seq": 20,
+   "stamp": "90:00",
+   "kind": "room",
+   "text": "דוט אייקרס, עמותת האוהדים: \"מילפילד 2, קסלטון אתלטיק 2. בתחתית הטבלה, נקודה זו נקודה.\""
+  }
+ ],
+ "logSeq": 20,
+ "ballotSeq": 3
+}

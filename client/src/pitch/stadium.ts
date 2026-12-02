@@ -120,7 +120,16 @@ export function paintStadium(proj: Projection, info: MatchStatic): HTMLCanvasEle
   // Advertising boards between the stand and the pitch.
   // One of them is a bedsheet the home end painted this week: it says what they think of the board.
   const words = pitchWords();
-  const boards = [info.home.name, words.boards.boardroom, words.boards.coop, words.boards.est, info.home.name, info.banner ?? words.boards.upThe(info.home.shortName), words.boards.matchday];
+  // The bedsheet is two boards wide: what the supporters have to say is longer in some languages than in others.
+  const boards: Array<[string, number]> = [
+    [info.home.name, 1],
+    [words.boards.boardroom, 1],
+    [words.boards.coop, 1],
+    [words.boards.est, 1],
+    [info.banner ?? words.boards.upThe(info.home.shortName), 2],
+    [words.boards.matchday, 1],
+  ];
+  const units = boards.reduce((n, [, w]) => n + w, 0);
   const palettes: Array<[RGB, RGB]> = [
     [shade(home, 0.9), rgb('#efe6cf')],
     [rgb('#efe6cf'), rgb('#1b2233')],
@@ -129,9 +138,11 @@ export function paintStadium(proj: Projection, info: MatchStatic): HTMLCanvasEle
   ];
   const boardY = -2.6;
   const boardH = Math.max(7, Math.round(proj.scaleAt(boardY) * 2.3));
-  boards.forEach((label, i) => {
-    const a = proj.toScreen((L / boards.length) * i, boardY);
-    const b = proj.toScreen((L / boards.length) * (i + 1), boardY);
+  let at = 0;
+  boards.forEach(([label, wide], i) => {
+    const a = proj.toScreen((L / units) * at, boardY);
+    const b = proj.toScreen((L / units) * (at + wide), boardY);
+    at += wide;
     const x0 = Math.round(a.x);
     const x1 = Math.round(b.x) - 1;
     const y1 = Math.round(a.y);

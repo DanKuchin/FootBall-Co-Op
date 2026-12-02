@@ -46,7 +46,8 @@ async function week(browser, lang) {
   const id = (p, testid) => p.page.getByTestId(testid);
   let n = 0;
   /** Save the screen, and note any word in the wrong alphabet. */
-  const stop = async (p, label, code) => {
+  let code = '';
+  const stop = async (p, label) => {
     await sleep(350);
     const text = await p.page.evaluate(() => document.body.innerText);
     for (const w of text.match(FOREIGN[lang]) || []) {
@@ -92,7 +93,7 @@ async function week(browser, lang) {
   await id(a, 'name-input').fill(a.name);
   await id(a, 'create-room').click();
   await id(a, 'phase').waitFor();
-  const code = new URL(a.page.url()).searchParams.get('room');
+  code = new URL(a.page.url()).searchParams.get('room');
   // The second seat arrives with a browser in another language: the room's language wins.
   await b.page.goto(`${BASE}/?room=${code}`);
   await id(b, 'name-input').fill(b.name);
@@ -100,24 +101,24 @@ async function week(browser, lang) {
   await id(b, 'phase').waitFor();
   let r = await room(b);
   check(`${lang}: the room is in the language it was created in, for whoever joins`, r.lang === lang && (await b.page.evaluate(() => document.documentElement.lang)) === lang, r.lang);
-  await stop(b, 'lobby', code);
+  await stop(b, 'lobby');
 
   await id(a, 'take-recruitment').click();
   await id(b, 'take-analysis').click();
   await id(a, 'open-meeting').click();
   await id(b, 'meeting-clock').waitFor();
-  await stop(a, 'table', code);
+  await stop(a, 'table');
   await walk(a, 'recruitment');
   if (await id(a, 'more-reports').count()) await id(a, 'more-reports').locator(':scope > summary').click();
   for (const s of await a.page.locator('[data-testid^=report-] details > summary').all()) await s.click().catch(() => {});
-  await stop(a, 'desk-everything-open', code);
+  await stop(a, 'desk-everything-open');
   await walk(b, 'analysis');
-  await stop(b, 'analyst-desk', code);
+  await stop(b, 'analyst-desk');
   await walk(b, 'tv');
   if (await id(b, 'clip-0').count()) {
     await id(b, 'clip-0').click();
     await sleep(3000);
-    await stop(b, 'tv-clip', code);
+    await stop(b, 'tv-clip');
     await b.page.waitForFunction(() => !window.__fc.getState().room.tv, null, { timeout: 40000 });
   }
   await walk(b, 'table');
@@ -126,49 +127,49 @@ async function week(browser, lang) {
   await walk(a, 'table');
   await id(a, 'propose-bid.accept').first().click();
   await id(b, 'ballot').waitFor();
-  await stop(b, 'vote-open', code);
+  await stop(b, 'vote-open');
   await vote(b);
   await settle(a);
   await propose(a, b, 'promise.make');
-  await stop(a, 'after-the-sale', code);
+  await stop(a, 'after-the-sale');
   await propose(a, b, 'meeting.close');
   await a.page.waitForFunction(() => window.__fc.getState().room.phase === 'aftermath', null, { timeout: 30000 });
   await a.page.waitForFunction(() => window.__fc.getState().room.deals[2].status !== 'unknown', null, { timeout: 60000 });
-  await stop(a, 'after-the-deadline', code);
+  await stop(a, 'after-the-deadline');
   for (const p of [a, b]) await id(p, 'ready').click();
 
   await playMatch(a, b, 'full');
   r = await room(a);
   check(`${lang}: Tuesday is played and reviewed`, !!r.review && r.review.decided.length >= 2 && r.review.backs.length === 2, r.review && r.review.headline);
-  await stop(a, 'tuesday-review', code);
+  await stop(a, 'tuesday-review');
   await a.page.locator('[data-testid=numbers] > summary').click().catch(() => {});
-  await stop(a, 'tuesday-numbers', code);
+  await stop(a, 'tuesday-numbers');
 
   await id(a, 'next-day').click();
   await id(b, 'meeting-clock').waitFor();
-  await stop(b, 'thursday-table', code);
+  await stop(b, 'thursday-table');
   await walk(a, 'recruitment');
   for (const s of await a.page.locator('[data-testid^=report-] details > summary').all()) await s.click().catch(() => {});
-  await stop(a, 'thursday-desk', code);
+  await stop(a, 'thursday-desk');
   for (const p of [a, b]) await id(p, 'no-preference').click();
   await walk(a, 'table');
   await a.page.waitForFunction(() => window.__fc.getState().room.proposals.some((p) => p.available), null, { timeout: 90000 });
   await propose(a, b, 'train:recovery');
-  await stop(b, 'thursday-after-training', code);
+  await stop(b, 'thursday-after-training');
   for (const p of [a, b]) await id(p, 'ready').click();
 
   await playMatch(a, b, 'highlights');
-  await stop(b, 'saturday-review', code);
+  await stop(b, 'saturday-review');
   await id(a, 'next-day').click();
   await id(b, 'meeting-clock').waitFor();
-  await stop(a, 'monday-table', code);
+  await stop(a, 'monday-table');
   await walk(a, 'recruitment');
   for (const s of await a.page.locator('[data-testid^=report-] details > summary').all()) await s.click().catch(() => {});
-  await stop(a, 'monday-desk', code);
+  await stop(a, 'monday-desk');
   await propose(a, b, 'week.close');
   await id(b, 'week').waitFor({ timeout: 30000 });
   await b.page.locator('[data-testid=minutes]').click().catch(() => {});
-  await stop(b, 'the-week', code);
+  await stop(b, 'the-week');
   r = await room(b);
   check(`${lang}: the week ends with a verdict from all three`, !!r.standing.verdict && r.standing.verdict.judges.length === 3, r.standing.verdict && r.standing.verdict.headline);
 

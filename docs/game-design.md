@@ -491,6 +491,27 @@ protecting.
   which reports they opened, their own and other departments'. "Copy test
   report" puts a whole sitting on the clipboard as text.
 
+## 8a. Languages
+
+A room is played in one language: English, Hebrew or Russian, chosen when
+the room is created. A group of friends shares a language, and a room's
+minutes, decisions and reports are written once, so the language belongs to
+the room and not to each player.
+
+The other languages are the same game said again, not translated: the staff
+stay dry, Dot Akers still talks like the stand, the bank is still polite and
+cold. Facts, numbers, conditions and the exact terms of a vote are the same
+in all three. Names are transliterated and the club stays English, in pounds.
+Hebrew pages run right to left, while the pitch, the scoreboard and the
+boardroom drawing stay as they are. The words on the pitch are drawn in a
+pixel alphabet that has all three scripts.
+
+What is checked by machine: every sentence comes from a phrasebook (a test
+plays six weeks with a marked phrasebook and fails on any text that did not
+come from it); a whole week in Hebrew and in Russian leaves nothing in
+English; the screens of a week in each language hold no word in another
+alphabet. What is not: whether it reads well. That needs a reader.
+
 ## 9. Not built
 
 - Substitutions, red cards, a first half, and selection beyond the two
@@ -512,6 +533,10 @@ protecting.
 
 ## 10. Not yet known
 
+- Whether the Hebrew and the Russian read as written, not translated, to
+  people who speak them. I read both and they read naturally to me, but no
+  native speaker has gone through every line, and two of the four writing
+  passes were cut short before their own final checks.
 - Whether a board with this little to read still has enough to argue from,
   or now decides on less than it should.
 - Whether people pick "just the result", and whether a week taken that way

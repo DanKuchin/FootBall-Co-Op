@@ -7,12 +7,14 @@ import {
   CLOSE_SUPERSEDED,
   PROTOCOL_VERSION,
   TICKS_PER_SECOND,
+  isLang,
   normalizeRoomCode,
   type ClientMessage,
   type ErrorCode,
+  type Lang,
   type ServerMessage,
 } from '@fc/shared';
-import { Room, RoomError, type Member, type RoomWorld } from './room';
+import { Room, RoomError, langOfSave, type Member, type RoomWorld } from './room';
 import { IncompatibleSave } from './saves';
 import type { SaveStore } from './store';
 
@@ -43,14 +45,19 @@ interface Session {
 }
 
 export interface AppOptions {
-  /** The scenario, the staff's numbers and the reports built from them. */
+  /** The scenario, the staff's numbers and the reports built from them, in the language a room gets when it asks for none (English). */
   world: RoomWorld;
+  /** The same for each language a room can be created in (`buildWorlds`). A language that is missing here is played in `world`. */
+  worlds?: Partial<Record<Lang, RoomWorld>>;
   /** Where saves live. Without one, rooms are lost when the server stops. */
   store?: SaveStore;
   /** Built client to serve (client/dist). Optional: in development Vite serves the client. */
   staticDir?: string;
   now?: () => number;
-  /** Saved weeks a new room can start from, by name. */
+  /**
+   * Saved weeks a new room can start from, by name. A week saved in another language is kept under
+   * `<name>.<lang>` ("thursday.he"); a room in that language starts from it, and from the plain one if there is none.
+   */
   demos?: Record<string, unknown>;
   /** Servers that help two browsers reach each other for voice (STUN, and TURN for strict networks). */
   ice?: Array<{ urls: string | string[]; username?: string; credential?: string }>;
@@ -69,6 +76,13 @@ export function createApp(opts: AppOptions): App {
   const sessions = new WeakMap<WebSocket, Session>();
   const alive = new WeakMap<WebSocket, boolean>();
   const staticDir = opts.staticDir && existsSync(opts.staticDir) ? resolve(opts.staticDir) : null;
+
+  /** The world a room in this language lives in. */
+  const worldFor = (lang: Lang): RoomWorld => opts.worlds?.[lang] ?? opts.world;
+
+  // What this file says before a browser has a room is said before it has a language: it stays in
+  // English, and the client words it from the error's code. Everything said to someone inside a room
+  // comes from that room's phrasebook, including the few things this file says to them.
 
   const server = createServer((req, res) => handleHttp(req, res));
   // Big enough for the voice set-up two browsers exchange through us; everything else is tiny.
@@ -123,7 +137,8 @@ export function createApp(opts: AppOptions): App {
     const save = opts.store?.load(code);
     if (!save) return null;
     try {
-      const room = Room.fromSave(save, opts.world, now());
+      // A room comes back in the language it was played in: the texts in its save are in that language.
+      const room = Room.fromSave(save, worldFor(langOfSave(save)), now());
       adopt(room);
       return room;
     } catch (e) {
@@ -133,17 +148,18 @@ export function createApp(opts: AppOptions): App {
     }
   }
 
-  function createRoom(demo?: string): Room {
+  function createRoom(lang: Lang, demo?: string): Room {
     if (rooms.size >= MAX_ROOMS) throw new RoomError('not_allowed', 'The server is full. Try again later.');
     let code = '';
     do {
       code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
     } while (rooms.has(code) || opts.store?.has(code));
-    const template = demo === undefined ? null : opts.demos?.[demo];
+    const template = demo === undefined ? null : (opts.demos?.[`${demo}.${lang}`] ?? opts.demos?.[demo]);
+    const world = worldFor(lang);
     if (demo !== undefined && !template) throw new RoomError('bad_request', 'That demo is not available on this server.');
     let room: Room;
     try {
-      room = template ? Room.fromTemplate(template, code, opts.world, now()) : new Room(code, opts.world, now());
+      room = template ? Room.fromTemplate(template, code, world, now()) : new Room(code, world, now());
     } catch (e) {
       if (e instanceof IncompatibleSave) throw new RoomError('save_incompatible', `The demo could not be opened. ${e.message}`);
       throw e;
@@ -158,7 +174,7 @@ export function createApp(opts: AppOptions): App {
     if (previous && previous !== ws) {
       // The same member opened the room somewhere else: the newest tab wins.
       sessions.delete(previous);
-      sendError(previous, 'superseded', 'This seat was opened in another tab.');
+      sendError(previous, 'superseded', room.t.errors.superseded);
       previous.close(CLOSE_SUPERSEDED, 'superseded');
     }
     map.set(member.id, ws);
@@ -181,7 +197,7 @@ export function createApp(opts: AppOptions): App {
   function onHello(ws: WebSocket, msg: ClientMessage): void {
     if (msg.type === 'create_room') {
       if (typeof msg.name !== 'string') throw new RoomError('bad_request', 'Enter a display name.');
-      const room = createRoom(typeof msg.demo === 'string' ? msg.demo : undefined);
+      const room = createRoom(isLang(msg.lang) ? msg.lang : 'en', typeof msg.demo === 'string' ? msg.demo : undefined);
       try {
         attach(ws, room, room.addMember(msg.name));
       } catch (e) {
@@ -214,13 +230,14 @@ export function createApp(opts: AppOptions): App {
     ws.on('pong', () => alive.set(ws, true));
     ws.on('error', () => ws.terminate());
     ws.on('message', (data, isBinary) => {
-      if (isBinary) return sendError(ws, 'bad_request', 'Text messages only.');
+      const said = sessions.get(ws)?.room.t.errors;
+      if (isBinary) return sendError(ws, 'bad_request', said?.textOnly ?? 'Text messages only.');
       let msg: ClientMessage;
       try {
         msg = JSON.parse(String(data));
         if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') throw new Error('shape');
       } catch {
-        return sendError(ws, 'bad_request', 'Malformed message.');
+        return sendError(ws, 'bad_request', said?.malformed ?? 'Malformed message.');
       }
       try {
         const session = sessions.get(ws);
@@ -234,7 +251,7 @@ export function createApp(opts: AppOptions): App {
         if (e instanceof RoomError) sendError(ws, e.code, e.message);
         else {
           console.error('unhandled error handling message', e);
-          sendError(ws, 'bad_request', 'Something went wrong.');
+          sendError(ws, 'bad_request', sessions.get(ws)?.room.t.errors.somethingWrong ?? 'Something went wrong.');
         }
       }
     });

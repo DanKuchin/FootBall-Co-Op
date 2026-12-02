@@ -2,6 +2,7 @@ import { TICKS_PER_SECOND, type MatchFrame, type MatchStatic, type TeamId, type 
 import { elevenFrom, emptyBuildups, hostEleven, runPassage, toFrame, watchBuildups, type BuildupRecord, type PassageDef, type PlayerDef, type SimEvent, type TeamDef } from '@fc/sim';
 import { passageFor } from './club';
 import { type RescueScenario } from './scenario';
+import type { Phrases } from './text';
 
 // What the staff have actually seen. Every number here comes from matches
 // that have already been played: our own December spells against other
@@ -11,6 +12,11 @@ import { type RescueScenario } from './scenario';
 //
 // (Playing the upcoming fixtures with each option is a developer tool:
 // `npm run sim:stats`. It is deliberately not available to the board.)
+//
+// The watching is done once (`computeInsights`: it plays the past matches, and
+// takes seconds). What was watched is the same in every language; only its
+// words differ. `tellInsights` puts a language's names and titles on it, and
+// costs nothing.
 
 export interface Watch {
   spells: number;
@@ -40,15 +46,23 @@ export interface Watch {
   out: BuildupRecord;
 }
 
-export interface Clip {
-  id: string;
-  title: string;
+/** The clips the staff cut from past matches. */
+export type ClipId = 'header' | 'behind' | 'through';
+
+/** A clip as it was cut: which moment it is, and the football. It has no words yet. */
+export interface CutClip {
+  id: ClipId;
   frames: MatchFrame[];
+}
+
+export interface Clip extends CutClip {
+  title: string;
   /** The two elevens in it, when they are not our December side. */
   match?: MatchStatic;
 }
 
-export interface Insights {
+/** What the staff counted, in no language. */
+export interface Watched {
   /** Our December spells with the captain, on the high line we actually played. */
   captainHigh: Watch;
   /** The few spells we spent defending deep. */
@@ -62,6 +76,11 @@ export interface Insights {
   /** The two opponents of the week, watched against a typical side. */
   castleton: Watch;
   northgate: Watch;
+  clips: CutClip[];
+}
+
+/** The same in a room's language: the clips have titles and the players in them have names. */
+export interface Insights extends Omit<Watched, 'clips'> {
   clips: Clip[];
   /** The eleven the clips were recorded with. */
   clipStatic: MatchStatic;
@@ -141,7 +160,7 @@ function watch(matches: PassageDef[], slot: number, line: 'high' | 'deep', spell
 }
 
 /** Find a moment in a past match and cut the seconds around it. */
-function findClip(matches: PassageDef[], seedBase: number, id: string, title: string, wanted: (e: SimEvent) => boolean): Clip | null {
+function findClip(matches: PassageDef[], seedBase: number, id: ClipId, wanted: (e: SimEvent) => boolean): CutClip | null {
   const before = 5 * TICKS_PER_SECOND;
   const after = 6 * TICKS_PER_SECOND;
   for (let r = 0; r < 60; r++) {
@@ -157,13 +176,13 @@ function findClip(matches: PassageDef[], seedBase: number, id: string, title: st
     });
     if (hitTick < 0) continue;
     const cut = frames.filter((f) => f.tick >= hitTick - before && f.tick <= hitTick + after);
-    if (cut.length > 40) return { id, title, frames: cut };
+    if (cut.length > 40) return { id, frames: cut };
   }
   return null;
 }
 
 /** A past match in which a side played short through a press, got past halfway and made something of it. */
-function findEscape(matches: PassageDef[], seedBase: number, id: string, title: string): Clip | null {
+function findEscape(matches: PassageDef[], seedBase: number, id: ClipId): CutClip | null {
   const before = 7 * TICKS_PER_SECOND;
   const after = 8 * TICKS_PER_SECOND;
   for (let r = 0; r < 40; r++) {
@@ -180,45 +199,72 @@ function findEscape(matches: PassageDef[], seedBase: number, id: string, title: 
     const best = outs.moments.filter((m) => m.kind === 'short' && m.entered && m.shots > 0 && m.tick > before).sort((a, b) => b.xg - a.xg)[0];
     if (!best) continue;
     const cut = frames.filter((f) => f.tick >= best.tick - before && f.tick <= best.tick + after);
-    if (cut.length > 40) return { id, title, frames: cut, match: toStatic(run) };
+    if (cut.length > 40) return { id, frames: cut };
   }
   return null;
 }
 
-export function computeInsights(sc: RescueScenario, plan: WatchPlan = sc.archive.runs): Insights {
+/** Our eleven in December against each past opponent, with `cb` in the captain's place. */
+function december(sc: RescueScenario, cb: string): PassageDef[] {
+  return sc.archive.opponents.map(elevenFrom).map((opp) => ({ ...passageFor(sc, 1, sc.xi.map((p) => (p === sc.captainId ? cb : p)), cb === sc.captainId ? cb : sc.viceCaptainId), away: opp }));
+}
+
+/** The ordinary side an opponent of ours was watched against, and its one invented player. Its name is the phrasebook's to give. */
+const TYPICAL: PlayerDef = { number: 5, name: '', line: 'def', y: 27, pace: 7.2, reaction: 1.5, aerial: 0.55, organisation: 0.4 };
+function visiting(sc: RescueScenario, fixture: 1 | 2, side = { name: '', shortName: '', player: '' }): PassageDef[] {
+  return [{ ...passageFor(sc, fixture, sc.xi, sc.captainId), home: hostEleven(side.name, side.shortName, { ...TYPICAL, name: side.player }) }];
+}
+
+export function computeInsights(sc: RescueScenario, plan: WatchPlan = sc.archive.runs): Watched {
   const slot = sc.xi.indexOf(sc.captainId);
   const seedBase = sc.passage.seed + 500_009;
   const past = sc.archive.opponents.map(elevenFrom);
 
-  /** Our eleven in December, with `cb` in the captain's place. */
-  const ours = (cb: string) =>
-    past.map((opp) => ({ ...passageFor(sc, 1, sc.xi.map((p) => (p === sc.captainId ? cb : p)), cb === sc.captainId ? cb : sc.viceCaptainId), away: opp, title: `December: ${opp.name}` }));
   /** A target at his own club: an ordinary side around him. */
   const atHisClub = (club: string, player: PlayerDef) =>
     past.map((opp) => ({ ...passageFor(sc, 1, sc.xi, sc.captainId), home: hostEleven(club, club.slice(0, 3).toUpperCase(), player), away: opp }));
-  /** An opponent of ours, watched against an ordinary side. */
-  const typical: PlayerDef = { number: 5, name: 'Typical', line: 'def', y: 27, pace: 7.2, reaction: 1.5, aerial: 0.55, organisation: 0.4 };
-  const visiting = (fixture: 1 | 2) => [{ ...passageFor(sc, fixture, sc.xi, sc.captainId), home: hostEleven('A typical side', 'TYP', typical) }];
 
-  const decemberWithCaptain = ours(sc.captainId);
-  const clips: Clip[] = [];
-  const header = findClip(decemberWithCaptain, seedBase, 'header', 'December: the captain wins the first header', (e) => e.type === 'aerial' && e.won === slot);
+  const decemberWithCaptain = december(sc, sc.captainId);
+  const clips: CutClip[] = [];
+  const header = findClip(decemberWithCaptain, seedBase, 'header', (e) => e.type === 'aerial' && e.won === slot);
   if (header) clips.push(header);
-  const behind = findClip(decemberWithCaptain, seedBase, 'behind', 'December: caught by a ball in behind', (e) => e.type === 'received' && e.through && e.by >= 11);
+  const behind = findClip(decemberWithCaptain, seedBase, 'behind', (e) => e.type === 'received' && e.through && e.by >= 11);
   if (behind) clips.push(behind);
   // The other side of the press: what is left when a team passes its way through it.
-  const through = findEscape(visiting(1), seedBase, 'through', `${sc.opponent.name} away: their press played through`);
+  const through = findEscape(visiting(sc, 1), seedBase, 'through');
   if (through) clips.push(through);
 
   return {
     captainHigh: watch(decemberWithCaptain, slot, 'high', plan.captainHigh, seedBase),
     captainDeep: watch(decemberWithCaptain, slot, 'deep', plan.captainDeep, seedBase + 11),
-    successor: watch(ours(sc.successorId), slot, 'high', plan.successor, seedBase + 23),
+    successor: watch(december(sc, sc.successorId), slot, 'high', plan.successor, seedBase + 23),
     firm: watch(atHisClub(sc.firm.from, sc.firm.player), 2, 'high', plan.firm, seedBase + 37),
     lead: watch(atHisClub(sc.lead.from, sc.lead.player), 2, 'high', plan.lead, seedBase + 41),
-    castleton: watch(visiting(1), 2, 'high', plan.opponent, seedBase + 53),
-    northgate: watch(visiting(2), 2, 'high', plan.opponent, seedBase + 67),
+    castleton: watch(visiting(sc, 1), 2, 'high', plan.opponent, seedBase + 53),
+    northgate: watch(visiting(sc, 2), 2, 'high', plan.opponent, seedBase + 67),
     clips,
-    clipStatic: toStatic(decemberWithCaptain[0]!),
+  };
+}
+
+/**
+ * What the staff watched, in a room's language: `sc` is the scenario with that language's names,
+ * `t` its phrasebook, and `rename` how it writes a name the scenario does not hold (the surnames
+ * the engine gives the sides that only appear in clips). Nothing is played again.
+ */
+export function tellInsights(seen: Watched, sc: RescueScenario, t: Phrases, rename: (name: string) => string = (name) => name): Insights {
+  const named = (team: TeamView, skip = ''): TeamView => ({ ...team, players: team.players.map((p) => (p.name === skip ? p : { ...p, name: rename(p.name) })) });
+  // The December clips are our eleven against the first opponent in the archive.
+  const dec = december(sc, sc.captainId)[0]!;
+  const decStatic = toStatic({ ...dec, title: t.clips.december(dec.away.name) });
+  const clipStatic = { ...decStatic, away: named(decStatic.away) };
+  // The press clip is Tuesday's opponent, away at a side nobody has heard of.
+  const typical = { name: t.clips.typicalSide, shortName: t.clips.typicalShort, player: t.clips.typicalPlayer };
+  const awayStatic = toStatic(visiting(sc, 1, typical)[0]!);
+  const throughStatic = { ...awayStatic, home: named(awayStatic.home, typical.player) };
+  const title: Record<ClipId, string> = { header: t.clips.header, behind: t.clips.behind, through: t.clips.through(sc.opponent.name) };
+  return {
+    ...seen,
+    clips: seen.clips.map((c) => ({ ...c, title: title[c.id], ...(c.id === 'through' ? { match: throughStatic } : {}) })),
+    clipStatic,
   };
 }

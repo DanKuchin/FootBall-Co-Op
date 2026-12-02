@@ -160,7 +160,7 @@ Lobby -> Meeting -> After the deadline -> Tuesday's match -> Review
       -> Thursday -> Saturday's match -> Review -> Monday -> The week, as the minutes have it
 ```
 
-The whole thing takes somewhere between 15 and 25 minutes, depending on how much the board talks (a scripted run that only reads and votes takes 13 and a half). "Start on Thursday"
+The whole thing takes somewhere between 15 and 25 minutes, depending on how much the board talks (a scripted run that only reads and votes takes a little over 13; `docs/playtests/DYRA.md`). "Start on Thursday"
 opens a saved week straight after Tuesday for a ten-minute sitting.
 
 ### 5.1 The meeting (five minutes)
@@ -355,21 +355,35 @@ handled by players not passing to a team-mate in an offside position.
 
 A developer tool plays the real fixtures many times with every option
 (`docs/balance-report.md`). Nobody inside the game can see it. On the current
-engine, over 120 paired runs:
+engine, over 80 paired runs of the ten-minute matches:
 
-- **Tuesday, with Hallam.** Going long halves how often Castleton win the
-  ball in our half (2.8 a spell to 1.4) and cuts their chance of scoring from
-  29% to 23%, for one point of ours (28% to 27%). Playing short arrives in
-  their third under control about 4 times a spell against about 2.5.
-- **Saturday, same partner, pushed up.** Northgate score in 41% of spells
-  against Hallam and 33 to 35% against any of the other three.
-- **Training.** With Hallam pushed up, recovery takes about 6 points off
-  their chance of scoring and rest defence 11 to 15. Rest defence hurts in a
-  block. Playing out helps mainly in a block.
+- **Tuesday, with Hallam.** Going long nearly halves how often Castleton win
+  the ball in our half (6.9 a match to 3.8) and takes about 6 points off
+  their chance of scoring (58% to 53%), for about 3 of ours (58% to 55%, not
+  clear of zero). Playing short gets out with the ball at feet about 12
+  times a match against about 3. From 1–1 the match is even either way: we
+  win a third and lose a third.
+- **Saturday, same partner, pushed up and fresh.** Northgate score in 77% of
+  matches against Hallam and 64 to 67% against any of the other three. From
+  0–0 we lose 59% with Hallam and 46 to 48% with the others.
+- **Saturday, the choices the board really has**, with Tuesday in the legs.
+  The inherited pair pushed up with no training loses 68% from level. The
+  same pair in a block after a recovery week loses 45%. Reyes next to
+  Brennan in a block after a week of playing out loses 41% and wins 18%.
+- **Training.** Rest defence takes 10 to 12 points off Northgate's chance of
+  scoring behind a high line with Hallam in it, and adds 8 in a block with
+  the inherited pair.
+  Recovery adds 7 to 8 points to our own chance of scoring in three of the
+  four Hallam set-ups. Playing out helps mainly in a block.
 
-No option wins everywhere, and most single differences are small next to one
-spell's luck. That is intended: the board should be arguing about football,
-not finding the answer.
+Two things follow. The board's choices on Thursday now move Saturday by
+more than one match's luck hides: the gap between the worst set-up and the
+best is 27 points of defeat. And Saturday is hard whatever the board does:
+no set-up wins more than about one match in five from 0–0. It is a match
+the board is mostly trying not to lose, which suits a club at the foot of
+the table but has not been tested on people. The engine was not changed to
+get these numbers; they are what the frozen engine does over ten minutes
+instead of four.
 
 ## 7. The rules the design keeps to
 

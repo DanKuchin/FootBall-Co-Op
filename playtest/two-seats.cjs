@@ -6,7 +6,7 @@
 //   npm run build && npm start           (or npm run dev)
 //   BASE=http://localhost:8787 node playtest/two-seats.cjs
 //
-// Takes about fifteen minutes. Options: BASE, OUT, WPM (reading speed, default 220).
+// Takes about seventeen minutes. Options: BASE, OUT, WPM (reading speed, default 220).
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -140,6 +140,7 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   say(`Tuesday ends ${r.review.headline}.`);
   for (const line of r.review.happened) console.log(`      happened: ${line}`);
   for (const inc of r.review.incidents) console.log(`      incident: ${inc.clock} ${inc.text}`);
+  const tuesdayReview = JSON.stringify([r.review.happened, r.review.incidents.map((i) => i.text)]);
   await shot(ben, '02-ben-tuesday-review.png');
   await read(words(r.review.decided.join(' ') + ' ' + r.review.happened.join(' ')));
   const top = r.review.incidents[0];
@@ -181,9 +182,9 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   note('Private views before talking', `Ana: Hallam + Reyes, recovery (her desk has the promise and the physio's worry). Ben: ${benPair}, rest defence (his desk has Northgate's forwards and Tuesday's moment).`);
 
   // The selection rests on what Tuesday showed: this is the thing to be able to name before Saturday.
-  const hallamLine = r.review ? '' : '';
+  // What the review listed, the minutes, and Ben's Thursday item: any of them may carry it.
   const tuesday = (await ben.page.evaluate(() => window.__fc.getState().room.log.map((l) => l.text))).join(' ');
-  const hallamCaught = /got in behind on Hallam's side/.test(tuesday) || /got in behind on Hallam's side/.test(JSON.stringify(ben.day));
+  const hallamCaught = [tuesdayReview, tuesday, JSON.stringify(ben.day)].some((t) => /got in behind on Hallam's side/.test(t));
   const hallamTired = r.physio.some((l) => /^Hallam.*short of his usual pace/.test(l));
   const out = hallamCaught ? 'Hallam' : 'Brennan';
   const why = hallamCaught

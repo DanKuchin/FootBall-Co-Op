@@ -307,7 +307,7 @@ node playtest/four-friends.cjs
 holding two departments and reading at a fixed pace before speaking or voting.
 It times how long each takes to have a recommendation, lodges each seat's
 private view from its own desk, and prints what the board then did. It takes
-about fifteen minutes. Its reading pace and its choices are scripted: it tests
+about fourteen minutes. Its reading pace and its choices are scripted: it tests
 that the flow fits the clock, not that a person would be persuaded.
 
 Both scripts print a `RUN` line (room, scenario, save and engine versions,
@@ -324,7 +324,9 @@ the TV as the match plays, click, choose, make a note), so a person or an
 agent can play both seats by hand with the clocks running. Every command goes
 into a timeline. Kept runs are in `docs/playtests/`; `docs/playtests/XUSD/` is
 one whole week at normal speed, with both screens recorded, the notes written
-before each decision, and what the run found.
+before each decision, and what the run found. `docs/playtests/DYRA.md` is the
+scripted week on the current build, with its verdict and what it measured
+against the build before.
 
 ```bash
 BASE=http://localhost:8787 node playtest/live-seats.cjs
@@ -343,7 +345,8 @@ routing. It cannot tell you what a conversation in the room is like, and it
 has not been run on real devices or across real networks.
 
 `playtest/after-restart.cjs` comes back to a finished room after the server
-has been stopped and started, and compares the week with what was left.
+has been stopped and started, compares the week with what was left, and
+prints the verdict.
 
 All of them need a running server and Playwright with Chromium available;
 Playwright is not installed by `npm install`.

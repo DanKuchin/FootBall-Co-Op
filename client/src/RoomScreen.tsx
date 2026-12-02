@@ -354,7 +354,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                     </button>
                   )}
                   <button className="btn" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
-                    Play this spell again
+                    Play this match again
                   </button>
                 </div>
               </div>

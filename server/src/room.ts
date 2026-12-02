@@ -1082,7 +1082,7 @@ export class Room {
   private whyNot(actionId: ActionId): string {
     if (!this.actionsNow().includes(actionId)) return 'Not something the board can decide at this point.';
     if (Object.hasOwn(ACTIONS, actionId)) {
-      if (this.match.phase !== 'live') return this.match.phase === 'pre' ? 'Tactical votes open at kick-off.' : 'The passage has ended.';
+      if (this.match.phase !== 'live') return this.match.phase === 'pre' ? 'Tactical votes open at kick-off.' : 'The match is over.';
       return '';
     }
     if (actionId === 'loan.accept' || actionId === 'week.close') return '';

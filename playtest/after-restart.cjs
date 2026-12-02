@@ -21,6 +21,12 @@ const OUT = path.resolve(process.env.OUT || path.join(__dirname, 'out-two'));
   const now = { results: r.meta.results, week: r.week, decisions: r.decisions.map((d) => d.label), promise: r.promises[0] && r.promises[0].status, cashK: r.finance.cashK };
   const same = Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(left[k]));
   console.log(`RESTART ${left.runId} | engine ${r.meta.engine}, save ${r.meta.saveVersion} | ${same.length ? `DIFFERENT: ${same.join(', ')}` : 'same results, week, decisions, promise and money after a server restart'}`);
+  const v = r.standing && r.standing.verdict;
+  if (v) {
+    console.log(`VERDICT ${left.runId} | ${v.headline} | supporters ${r.standing.supporters.trust} of 100`);
+    for (const j of v.judges) console.log(`      ${j.ok ? 'satisfied' : 'not satisfied'}: ${j.who}: ${j.text}`);
+  }
+  await page.screenshot({ path: path.join(OUT, '07-after-restart-verdict.png') });
   await browser.close();
   process.exit(same.length ? 1 : 0);
 })().catch((e) => {

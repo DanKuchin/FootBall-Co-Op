@@ -44,7 +44,7 @@ export const PITCH_WORDS: Record<Lang, PitchWords> = {
     instructionSent: 'ההוראה עברה לשחקנים',
     line: { high: 'קו גבוה ולחץ', mid: 'בלוק בינוני', deep: 'הגנה נמוכה' },
     buildup: { short: 'יוצאים במסירות דרך הלחץ', long: 'כדור ארוך מעל הלחץ', mixed: 'קצר או ארוך, לפי המצב' },
-    boards: { boardroom: 'חדר הישיבות', coop: 'קו-אופ', est: 'נוסד 1899', matchday: 'יום משחק', upThe: (s) => `יאללה ${s}` },
+    boards: { boardroom: 'ההנהלה', coop: 'קו-אופ', est: 'נוסד 1899', matchday: 'יום משחק', upThe: (s) => `יאללה ${s}` },
     attack: (s) => `${s} תוקפת`,
     aria: 'המגרש, שידור חי. לחצו כדי להראות נקודה לשאר חברי ההנהלה.',
   },

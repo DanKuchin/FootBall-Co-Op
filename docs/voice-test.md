@@ -71,7 +71,10 @@ untested.
 
 "Or start on Thursday" on the first screen is the short version (about ten
 minutes, starts after Tuesday's match). "Create room" is the whole week
-(about 25 minutes with talking).
+(about 20 minutes with talking). Before each match everyone picks how to
+take it: watch it (about four and a half minutes), highlights (about two and
+a half) or just the result. The most picked way is used, so for a voice test
+pick "Watch it": the match is when everyone is in one channel.
 
 1. *2+* **In the lobby**, everyone clicks **Join voice** and allows the
    microphone. The voice panel lists every other person; each should read

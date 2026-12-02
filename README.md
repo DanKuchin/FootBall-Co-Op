@@ -215,8 +215,9 @@ state.
 The staff only know what has already been played. `server/src/insights.ts`
 simulates past matches: our December spells against other opponents, each
 transfer target at his own club, and each opponent against a typical side.
-Reports lead with one sentence and give counts underneath ("won 14 of 22
-contested headers"), with how many spells they rest on. Nobody has seen a
+Each department has one lead report at its station and the rest behind
+"More". A report is a title and one sentence, with its counts ("won 14 of 22
+contested headers") and how many halves they rest on one click away. Nobody has seen a
 target in our back four, and the reports say so. Playing the upcoming
 fixtures with each option is a developer tool only (`npm run sim:balance`).
 
@@ -322,8 +323,9 @@ node playtest/four-friends.cjs
 `playtest/two-seats.cjs` plays the week as two people at normal speed, each
 holding two departments and reading at a fixed pace before speaking or voting.
 It times how long each takes to have a recommendation, lodges each seat's
-private view from its own desk, and prints what the board then did. It takes
-about fourteen minutes. Its reading pace and its choices are scripted: it tests
+private view from its own desk, and prints what the board then did. It
+watches Tuesday in full and takes Saturday as highlights, and takes about
+ten minutes. Its reading pace and its choices are scripted: it tests
 that the flow fits the clock, not that a person would be persuaded.
 
 Both scripts print a `RUN` line (room, scenario, save and engine versions,
@@ -340,9 +342,9 @@ the TV as the match plays, click, choose, make a note), so a person or an
 agent can play both seats by hand with the clocks running. Every command goes
 into a timeline. Kept runs are in `docs/playtests/`; `docs/playtests/XUSD/` is
 one whole week at normal speed, with both screens recorded, the notes written
-before each decision, and what the run found. `docs/playtests/DYRA.md` is the
-scripted week on the current build, with its verdict and what it measured
-against the build before.
+before each decision, and what the run found. `docs/playtests/WETV.md` is the
+scripted week on the current build, with its verdict, screenshots and what it
+measured against the build before (`DYRA.md`).
 
 ```bash
 BASE=http://localhost:8787 node playtest/live-seats.cjs

@@ -108,6 +108,9 @@ const rows: Row[] = [
   { what: 'Passes', real: '420 to 480', lo: 420, hi: 480, get: (c) => per(c.passes), digits: 0 },
 ];
 
+// Passes, throw-ins and goal kicks are squeezed on purpose: the match is a half shown as ten minutes of play.
+const COMPRESSED = new Set(['Passes', 'Throw-ins', 'Goal kicks', 'Passes completed']);
+
 const out: string[] = [];
 const w = (s = '') => out.push(s);
 const fix = [
@@ -121,24 +124,45 @@ w('# The football against the real game');
 w();
 w(`Run: scenario \`${sc.id}\` v${sc.version}, match engine ${ENGINE_VERSION}; ${RUNS} matches of each fixture as the board inherits it. A match here is ${sc.passage.durationSec / 60} minutes of simulated football that stands for ${Math.round(mins)} minutes on the clock.`);
 w();
-w('"A real half" is what the second half of a top-flight match contains, both sides together: whole-match league averages halved, with the second half\'s larger share of goals and cards. They are round reference ranges. A figure is marked when it falls outside its range.');
+w('"A real half" is what the second half of a top-flight match contains, both sides together: whole-match league averages halved, with the second half\'s larger share of goals and cards. They are round reference ranges, not one season\'s table. A figure is marked "close" when it is within 15% of the range and "off" when it is further away.');
 w();
-w(`| Per match, both sides | A real half | ${fix.map((f) => f.name).join(' | ')} |`);
-w(`|---|---|${fix.map(() => '---').join('|')}|`);
-let outside = 0;
-for (const r of rows) {
-  const cells = fix.map((f) => {
-    const v = r.get(f.c);
-    const ok = v >= r.lo * 0.999 && v <= r.hi * 1.001;
-    if (!ok) outside++;
-    return `${v.toFixed(r.digits ?? 1)}${r.unit ?? ''}${ok ? '' : v < r.lo ? ' (low)' : ' (high)'}`;
-  });
-  w(`| ${r.what} | ${r.real} | ${cells.join(' | ')} |`);
-}
+const tally = { in: 0, close: 0, off: 0 };
+const table = (which: Row[], judge: boolean) => {
+  w(`| Per match, both sides | A real half | ${fix.map((f) => f.name).join(' | ')} |`);
+  w(`|---|---|${fix.map(() => '---').join('|')}|`);
+  for (const r of which) {
+    const cells = fix.map((f) => {
+      const v = r.get(f.c);
+      const text = `${v.toFixed(r.digits ?? 1)}${r.unit ?? ''}`;
+      if (!judge) return text;
+      if (v >= r.lo * 0.999 && v <= r.hi * 1.001) {
+        tally.in++;
+        return text;
+      }
+      const near = v < r.lo ? v >= r.lo * 0.85 : v <= r.hi * 1.15;
+      tally[near ? 'close' : 'off']++;
+      return `${text} (${near ? 'close' : 'off'}: ${v < r.lo ? 'low' : 'high'})`;
+    });
+    w(`| ${r.what} | ${r.real} | ${cells.join(' | ')} |`);
+  }
+};
+w('## What a half contains');
 w();
-w(`${outside} of ${rows.length * fix.length} figures are outside their range.`);
+table(rows.filter((r) => !COMPRESSED.has(r.what)), true);
 w();
-w('The passing between the chances is compressed on purpose: the match is shown as a highlights programme of a half, so it has a real half\'s chances, goals, set pieces and whistles in a fraction of its passes. The pass count is listed so that nobody mistakes it for a claim.');
+w(`Of ${tally.in + tally.close + tally.off} figures, ${tally.in} are inside the real range, ${tally.close} are close to it and ${tally.off} are further off.`);
+w();
+w('Known and left alone: there are more headers than in a top-flight half, because both fixtures are direct football by design (one opponent presses and goes long, the other breaks) and the week is about a centre-back who wins them. Shots run a little high and from a little closer in than the real thing.');
+w();
+w('## Compressed on purpose');
+w();
+w('The match is shown as a highlights programme of a half: a real half\'s chances, goals, set pieces and whistles, in a fraction of its passing. These are listed so that nobody mistakes them for a claim.');
+w();
+table(rows.filter((r) => COMPRESSED.has(r.what)), false);
+w();
+w('## Not modelled');
+w();
+w('Red cards, substitutions, injuries, stoppage time, advantage, and the first half.');
 w();
 writeFileSync(new URL('../../docs/realism-report.md', import.meta.url), out.join('\n'));
 console.log(out.join('\n'));

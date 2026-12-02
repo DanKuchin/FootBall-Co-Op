@@ -85,17 +85,25 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
     const r = await room(p);
     const head = r.desk.reduce((n, c) => n + words(c.title) + words(c.headline), 0);
     const all = head + r.desk.reduce((n, c) => n + words(c.lines.join(' ')) + words(c.basis), 0);
+    // What is in front of the seat without opening anything: one lead report per department.
+    const lead = r.desk.filter((c) => !c.more).reduce((n, c) => n + words(c.title) + words(c.headline), 0);
     p.desk = r.desk;
-    p.head = head;
+    p.head = lead;
     p.all = all;
-    note(`${p.name}'s desk`, `${r.desk.length} reports; first sentences ${head} words (${Math.round((head / WPM) * 60)} s); everything ${all} words (${Math.round((all / WPM) * 60)} s)`);
+    note(`${p.name}'s desk`, `${r.desk.length} reports; shown first ${lead} words (${Math.round((lead / WPM) * 60)} s); every first sentence ${head} words; everything ${all} words (${Math.round((all / WPM) * 60)} s)`);
   }
-  // Each reads every first sentence, then opens the evidence of the two reports their recommendation rests on.
+  /** A report that is not its department's lead sits behind "More": open that first. */
+  const openMore = async (p) => {
+    const more = p.page.getByTestId('more-reports');
+    if ((await more.count()) && !(await more.evaluate((d) => d.open))) await more.locator(':scope > summary').click();
+  };
+  // Each reads what is shown first, then opens the numbers of the two reports their recommendation rests on.
   const form = async (p, ids) => {
     const extra = p.desk.filter((c) => ids.includes(c.id)).reduce((n, c) => n + words(c.lines.join(' ')) + words(c.basis), 0);
     await read(p.head + extra);
     for (const id of ids) {
       await go(p, deskOf(id));
+      await openMore(p);
       await p.page.getByTestId(`report-${id}`).locator('summary').click();
     }
     p.readyAt = Date.now();
@@ -108,9 +116,10 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   // --- They disagree ---------------------------------------------------------------
   await go(ana, 'recruitment');
   // The firm deal is not recruitment's lead report: it is behind "More".
-  await ana.page.getByTestId('more-reports').locator('summary').first().click();
+  await openMore(ana);
   await ana.page.getByTestId('report-rec-firm').getByRole('button', { name: 'Put on the table' }).click();
   await go(ben, 'analysis');
+  await openMore(ben);
   await ben.page.getByTestId('report-ana-prevents').getByRole('button', { name: 'Put on the table' }).click();
   await Promise.all([go(ana, 'table'), go(ben, 'table')]);
   say('Ana tables the Maddox deal; Ben tables what Hallam prevents. Each reads the other\'s first sentence.');

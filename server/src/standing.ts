@@ -82,7 +82,9 @@ export function standingView(sc: RescueScenario, club: ClubState, ours: string[]
   const gap = us.down ? lastSafe.pts - us.pts : us.pts - (firstDown?.pts ?? 0);
   const tableNote = us.down
     ? `${sc.club.name} are in the bottom three, ${gap === 0 ? 'level on points with safety' : `${gap} point${gap === 1 ? '' : 's'} from safety`}.`
-    : `${sc.club.name} are ${gap} point${gap === 1 ? '' : 's'} above the bottom three.`;
+    : gap === 0
+      ? `${sc.club.name} are level on points with the bottom three.`
+      : `${sc.club.name} are ${gap} point${gap === 1 ? '' : 's'} above the bottom three.`;
   const bankOk = club.cashK >= sc.standing.bankTargetK;
   const bankText = bankOk
     ? `${money(club.cashK)} in the account against the ${money(sc.standing.bankTargetK)} the bank asked for.`

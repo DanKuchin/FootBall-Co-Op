@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { WATCH_MODES, formatClock, type WatchMode, type WatchView } from '@fc/shared';
+import { WATCH_MODES, formatClock, type WatchView } from '@fc/shared';
 import { connection, type ConnState } from './connection';
+import { keyLetter, rich, useT } from './i18n';
 import { LobbyView } from './MeetingView';
 import { BoardroomView } from './room/BoardroomView';
 import { VoiceBar } from './room/VoiceBar';
@@ -22,18 +23,8 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const PHASE_TITLE = {
-  lobby: 'Before the meeting',
-  meeting: 'The board meeting',
-  aftermath: 'The board meeting',
-  matchday: 'Matchday',
-  review: 'After the match',
-  clubday: 'Thursday: the team sheet',
-  monday: 'Monday: an offer',
-  done: 'The week',
-} as const;
-
 export function RoomScreen({ state }: { state: ConnState }) {
+  const { t } = useT();
   const room = state.room!;
   const you = state.you!;
   const online = state.status === 'online';
@@ -62,7 +53,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-      const key = e.key.toLowerCase();
+      const key = keyLetter(e);
       if (key === 'y') castVote(ballot, 'yes');
       else if (key === 'n') castVote(ballot, 'no');
     };
@@ -77,7 +68,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      window.prompt('Copy this invite link', link);
+      window.prompt(t.room.invitePrompt, link);
     }
   };
 
@@ -110,36 +101,36 @@ export function RoomScreen({ state }: { state: ConnState }) {
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
-          The Boardroom
+          {t.room.brand}
         </div>
         <div className="plaque">
-          <span>Room</span>
+          <span>{t.room.roomLabel}</span>
           <strong>{room.code}</strong>
         </div>
         <button className="btn small" onClick={copyInvite}>
-          {copied ? 'Link copied' : 'Copy invite link'}
+          {copied ? t.room.inviteCopied : t.room.copyInvite}
         </button>
-        <button className="btn small" data-testid="copy-report" title="What was played, whether voice connected, who waited and who read what: as text, to send to whoever is fixing the game" onClick={copyReport}>
-          {report === 'copied' ? 'Report copied' : 'Copy test report'}
+        <button className="btn small" data-testid="copy-report" title={t.room.copyReportTitle} onClick={copyReport}>
+          {report === 'copied' ? t.room.reportCopied : t.room.copyReport}
         </button>
         <div className="phase" data-testid="phase">
-          {room.phase === 'matchday' ? (room.fixture === 1 ? 'Tuesday: matchday' : 'Saturday: matchday') : PHASE_TITLE[room.phase]}
+          {room.phase === 'matchday' ? (room.fixture === 1 ? t.room.phase.matchdayTuesday : t.room.phase.matchdaySaturday) : t.room.phase[room.phase]}
         </div>
         <div className={`conn ${online ? 'ok' : 'bad'}`} role="status">
           <span className="lamp" />
-          {online ? 'Connected' : 'Reconnecting…'}
+          {online ? t.room.connected : t.room.reconnecting}
         </div>
-        <button className="link" onClick={() => connection.leave()}>
-          Leave
+        <button className="link" data-testid="leave" onClick={() => connection.leave()}>
+          {t.room.leave}
         </button>
       </header>
 
       {report && report !== 'copied' && (
         <div className="report-box" data-testid="report-box">
-          <p>Select all of this and copy it:</p>
+          <p>{t.room.reportSelect}</p>
           <textarea readOnly value={report} rows={12} onFocus={(e) => e.currentTarget.select()} />
           <button className="btn small" onClick={() => setReport(null)}>
-            Close
+            {t.room.close}
           </button>
         </div>
       )}
@@ -152,7 +143,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
           <section className="paper">
             {room.standing.verdict && (
               <div className="verdict" data-testid="verdict">
-                <p className="paper-kicker">The verdict</p>
+                <p className="paper-kicker">{t.room.verdict}</p>
                 <h3>{room.standing.verdict.headline}</h3>
                 <ul className="judges">
                   {room.standing.verdict.judges.map((j) => (
@@ -164,17 +155,15 @@ export function RoomScreen({ state }: { state: ConnState }) {
                 </ul>
               </div>
             )}
-            <p className="paper-kicker">The week</p>
-            <h3>
-              {room.meta.results.join(' · ')}
-            </h3>
+            <p className="paper-kicker">{t.room.week}</p>
+            <h3>{t.room.results(room.meta.results)}</h3>
             <ol className="week-lines">
               {room.week.map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ol>
-            <p className="paper-note" title={`${room.meta.scenario} v${room.meta.scenarioVersion} · save format ${room.meta.saveVersion} · engine ${room.meta.engine}`}>
-              Saved as room {room.code}.
+            <p className="paper-note" title={t.room.savedTitle(room.meta.scenario, room.meta.scenarioVersion, room.meta.saveVersion, room.meta.engine)}>
+              {t.room.savedAs(room.code)}
             </p>
           </section>
           <aside className="side">
@@ -188,18 +177,12 @@ export function RoomScreen({ state }: { state: ConnState }) {
   );
 }
 
-/** Matchday: the TV, the live tactical vote, and the review that traces the result back to the board's decisions. */
-const WATCH_LABEL: Record<WatchMode, [string, string]> = {
-  full: ['Watch it', 'about 4½ min'],
-  highlights: ['Highlights', 'about 2½ min'],
-  result: ['Just the result', 'a few seconds'],
-};
-
 /** How to take the match: everyone picks, and the match is shown the way most picked. */
 function WatchPicker({ watch, online, compact }: { watch: WatchView; online: boolean; compact?: boolean }) {
+  const { t } = useT();
   return (
     <div className={`watch${compact ? ' compact' : ''}`} data-testid="watch">
-      {!compact && <p className="eyebrow">How do you want this match? Most picks wins.</p>}
+      {!compact && <p className="eyebrow">{t.watch.question}</p>}
       <div className="watch-row">
         {WATCH_MODES.map((mode) => (
           <button
@@ -208,12 +191,12 @@ function WatchPicker({ watch, online, compact }: { watch: WatchView; online: boo
             data-testid={`watch-${mode}`}
             aria-pressed={watch.mine === mode}
             disabled={!online}
-            title={`${WATCH_LABEL[mode][0]}: ${WATCH_LABEL[mode][1]}`}
+            title={t.watch.modes[mode].tip}
             onClick={() => connection.send({ type: 'watch', mode })}
           >
-            <b>{WATCH_LABEL[mode][0]}</b>
-            {!compact && <small>{WATCH_LABEL[mode][1]}</small>}
-            <span className="watch-picks">{compact ? (watch.picks[mode].length ? watch.picks[mode].length : '') : watch.picks[mode].join(', ') || '—'}</span>
+            <b>{t.watch.modes[mode].name}</b>
+            {!compact && <small>{t.watch.modes[mode].time}</small>}
+            <span className="watch-picks">{compact ? (watch.picks[mode].length ? watch.picks[mode].length : '') : watch.picks[mode].length ? t.watch.picks(watch.picks[mode]) : t.watch.nobody}</span>
           </button>
         ))}
       </div>
@@ -221,7 +204,9 @@ function WatchPicker({ watch, online, compact }: { watch: WatchView; online: boo
   );
 }
 
+/** Matchday: the TV, the live tactical vote, and the review that traces the result back to the board's decisions. */
 function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactNode }) {
+  const { t } = useT();
   const room = state.room!;
   const match = state.match!;
   const board = state.board!;
@@ -243,10 +228,10 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             <div className="led-team">
               <span className="swatch" style={{ background: match.home.kit.shirt }} />
               <span className="led-name">{match.home.name}</span>
-              <span className="us">us</span>
+              <span className="us">{t.match.us}</span>
             </div>
             <div className="led-score" data-testid="score">
-              {board.score[0]}–{board.score[1]}
+              {t.match.score(board.score[0], board.score[1])}
             </div>
             <div className="led-team right">
               <span className="led-name">{match.away.name}</span>
@@ -258,7 +243,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           </div>
 
           <div className={`screen${review && !room.tv ? ' reviewing' : ''}`}>
-            <Suspense fallback={<div className="pitch-loading">Tuning the TV…</div>}>
+            <Suspense fallback={<div className="pitch-loading">{t.match.tuning}</div>}>
               <PitchView info={match} />
             </Suspense>
             {voteBar}
@@ -268,27 +253,23 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 <p className="eyebrow">
                   {match.endClockSec >= 90 * 60
                     ? match.startClockSec <= 45 * 60
-                      ? 'Half-time · the second half to play'
-                      : `${formatClock(board.clockSec)} · to full time`
-                    : `${formatClock(board.clockSec)} · a short spell`}
+                      ? t.match.halfTime
+                      : t.match.toFullTime(formatClock(board.clockSec))
+                    : t.match.shortSpell(formatClock(board.clockSec))}
                 </p>
-                <h2>
-                  {match.home.name} {board.score[0]}–{board.score[1]} {match.away.name}
-                </h2>
+                <h2>{t.match.scoreline(match.home.name, board.score[0], board.score[1], match.away.name)}</h2>
                 <ul className="briefing">
                   <li>
-                    <b style={{ color: '#ff8fa3' }}>{match.home.shortName}</b> attack left to right. {room.fixture === 1 ? 'They press.' : 'They sit deep and break.'}
+                    {rich(t.match.attack, { team: <b style={{ color: '#ff8fa3' }}>{match.home.shortName}</b> })} {room.fixture === 1 ? t.match.theyPress : t.match.theySitDeep}
                   </li>
                   {changed.map((s) => (
-                    <li key={s.name}>
-                      <b>{s.name}</b>: {s.note}
-                    </li>
+                    <li key={s.name}>{rich(t.match.playerNote, { name: <b>{s.name}</b>, note: s.note })}</li>
                   ))}
-                  {room.fixture === 2 && room.training && <li>Trained: {room.training}.</li>}
+                  {room.fixture === 2 && room.training && <li>{t.match.trained(room.training)}</li>}
                 </ul>
                 <WatchPicker watch={room.watch} online={online} />
-                <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'kick_off' })}>
-                  Kick off
+                <button className="btn primary" data-testid="kick-off" disabled={!online} onClick={() => connection.send({ type: 'kick_off' })}>
+                  {t.match.kickOff}
                 </button>
               </div>
             )}
@@ -298,7 +279,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 <h2>{review.headline}</h2>
                 <div className="review-cols">
                   <section>
-                    <p className="eyebrow">You decided</p>
+                    <p className="eyebrow">{t.review.youDecided}</p>
                     <ol className="consequences">
                       {review.decided.map((c) => (
                         <li key={c}>{c}</li>
@@ -306,7 +287,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                     </ol>
                   </section>
                   <section>
-                    <p className="eyebrow">What happened</p>
+                    <p className="eyebrow">{t.review.whatHappened}</p>
                     <ul className="happened">
                       {review.happened.map((c) => (
                         <li key={c}>{c}</li>
@@ -317,9 +298,9 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                         <thead>
                           <tr>
                             <th />
-                            <th title="Headers won, of those he contested">Headers</th>
-                            <th title="Times the runner got there first, of balls played in behind on his side">Beaten in behind</th>
-                            <th title="Men running at him with the ball: stopped / went past">Stopped / passed</th>
+                            <th title={t.review.headersTitle}>{t.review.headers}</th>
+                            <th title={t.review.beatenBehindTitle}>{t.review.beatenBehind}</th>
+                            <th title={t.review.stoppedPassedTitle}>{t.review.stoppedPassed}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -338,7 +319,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 </div>
                 {review.before.length > 0 && (
                   <section className="before" data-testid="before">
-                    <p className="eyebrow">Before you talked</p>
+                    <p className="eyebrow">{t.review.beforeYouTalked}</p>
                     <ul className="happened">
                       {review.before.map((c) => (
                         <li key={c}>{c}</li>
@@ -348,7 +329,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 )}
                 {review.informed.length > 0 && (
                   <details className="before" data-testid="informed">
-                    <summary className="eyebrow">What you had seen</summary>
+                    <summary className="eyebrow">{t.review.whatYouHadSeen}</summary>
                     <ul className="happened">
                       {review.informed.map((c) => (
                         <li key={c}>{c}</li>
@@ -358,16 +339,16 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 )}
                 {review.incidents.length > 0 && (
                   <div className="incidents">
-                    <p className="eyebrow">Watch again</p>
-                    {review.incidents.map((inc) => (
-                      <button key={inc.clipId} className="btn small" disabled={!online} onClick={() => connection.send({ type: 'play_clip', clipId: inc.clipId })}>
-                        {inc.clock} {inc.text}
+                    <p className="eyebrow">{t.review.watchAgain}</p>
+                    {review.incidents.map((inc, n) => (
+                      <button key={inc.clipId} className="btn small" data-testid={`replay-${n}`} disabled={!online} onClick={() => connection.send({ type: 'play_clip', clipId: inc.clipId })}>
+                        {t.review.moment(inc.clock, inc.text)}
                       </button>
                     ))}
                   </div>
                 )}
                 <details className="numbers-wrap" data-testid="numbers">
-                  <summary className="eyebrow">Match numbers</summary>
+                  <summary className="eyebrow">{t.review.matchNumbers}</summary>
                   <table className="numbers">
                     <thead>
                       <tr>
@@ -388,49 +369,41 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                   </table>
                 </details>
                 <div className="review-actions">
-                  {review.next === 'clubday' ? (
-                    <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
-                      On to Thursday
-                    </button>
-                  ) : (
-                    <button className="btn primary" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
-                      On to Monday
-                    </button>
-                  )}
-                  <button className="btn" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
-                    Replay
+                  <button className="btn primary" data-testid="next-day" disabled={!online} onClick={() => connection.send({ type: 'next_day' })}>
+                    {review.next === 'clubday' ? t.review.onToThursday : t.review.onToMonday}
+                  </button>
+                  <button className="btn" data-testid="replay-match" disabled={!online} onClick={() => connection.send({ type: 'restart_passage' })}>
+                    {t.review.replay}
                   </button>
                 </div>
               </div>
             )}
             {room.tv && (
-              <div className="clip-tag">
-                Clip · {room.tv.title}
-              </div>
+              <div className="clip-tag">{t.match.clipTag(room.tv.title)}</div>
             )}
           </div>
 
           <div className="tv-foot">
             <span className={`live ${board.phase === 'live' ? 'on' : ''}`}>
-              <i /> {board.phase === 'live' ? 'Live' : board.phase === 'pre' ? 'Standby' : 'Ended'}
+              <i /> {board.phase === 'live' ? t.match.live : board.phase === 'pre' ? t.match.standby : t.match.ended}
             </span>
             {board.phase === 'live' && board.speed > 1 && (
-              <span className="skipping" data-testid="skipping" title="Nothing is happening near either goal, so the match is being shown quickly">
-                ▶▶
+              <span className="skipping" data-testid="skipping" title={t.match.skippingTitle}>
+                {t.match.skipping}
               </span>
             )}
             {room.phase === 'matchday' && board.phase === 'live' && <WatchPicker watch={room.watch} online={online} compact />}
             <span className="key">
-              <i className="k-line" style={{ borderLeftColor: match.home.kit.shirt }} /> our back line
+              <i className="k-line" style={{ borderLeftColor: match.home.kit.shirt }} /> {t.match.keyBackLine}
             </span>
             <span className="key">
-              <i className="k-ring" /> on the ball
+              <i className="k-ring" /> {t.match.keyOnBall}
             </span>
             <span className="key">
-              <i className="k-captain" /> captain
+              <i className="k-captain" /> {t.match.keyCaptain}
             </span>
             <span className="key">
-              <i className="k-pin" style={{ background: seatColor(me?.seat ?? 0) }} /> click the pitch to point
+              <i className="k-pin" style={{ background: seatColor(me?.seat ?? 0) }} /> {t.match.keyPoint}
             </span>
           </div>
         </div>
@@ -460,12 +433,12 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
                 <li key={o.label} className={o.active ? 'active' : ''}>
                   <p className="plan-name" data-testid={o.active ? 'plan' : undefined}>
                     {o.label}
-                    {o.active && <span className="tag">current plan</span>}
+                    {o.active && <span className="tag">{t.match.currentPlan}</span>}
                   </p>
                   {!o.active && <p className="small">{o.terms}</p>}
                   {proposal && (
-                    <button className="btn wide" title={o.terms} disabled={!online || !proposal.available} onClick={() => connection.send({ type: 'propose', actionId: proposal.actionId })}>
-                      Propose: {proposal.label}
+                    <button className="btn wide" data-testid={`propose-${proposal.actionId}`} title={o.terms} disabled={!online || !proposal.available} onClick={() => connection.send({ type: 'propose', actionId: proposal.actionId })}>
+                      {t.match.propose(proposal.label)}
                     </button>
                   )}
                 </li>
@@ -474,16 +447,16 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           </ul>
           <p className="muted small" data-testid="plan-source">
             {room.instruction.decidedBy
-              ? `${room.instruction.decidedBy.yes}–${room.instruction.decidedBy.no} at ${formatClock(room.instruction.decidedBy.clockSec)}, ${room.instruction.decidedBy.proposerName}.`
+              ? t.match.decidedBy(room.instruction.decidedBy.yes, room.instruction.decidedBy.no, formatClock(room.instruction.decidedBy.clockSec), room.instruction.decidedBy.proposerName)
               : ''}
           </p>
           {adjusting && (
             <p className="adjusting" data-testid="adjusting">
-              {board.adoptedCount} of 11 players have reacted
+              {t.match.reacted(board.adoptedCount, 11)}
             </p>
           )}
           {blocked && <p className="muted small">{blocked}</p>}
-          {onlineCount < 2 && <p className="muted small">A vote needs two of you.</p>}
+          {onlineCount < 2 && <p className="muted small">{t.match.needTwo}</p>}
         </section>
 
         {room.ballot && <BallotPaper ballot={room.ballot} members={room.members} />}
@@ -496,23 +469,23 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
 
         {room.notebook && (
           <section className="panel" data-testid="notebook">
-            <h3 className="plate">The notebook</h3>
+            <h3 className="plate">{t.match.notebook}</h3>
             {room.notebook.yours ? (
               <>
-                <button className="btn wide" disabled={!online || board.phase !== 'live' || room.notebook.left === 0} onClick={() => connection.send({ type: 'mark' })}>
-                  Note this moment ({room.notebook.left} left)
+                <button className="btn wide" data-testid="note-moment" disabled={!online || board.phase !== 'live' || room.notebook.left === 0} onClick={() => connection.send({ type: 'mark' })}>
+                  {t.match.noteMoment(room.notebook.left)}
                 </button>
               </>
             ) : (
-              <p className="small muted">{room.notebook.keeper ? `${room.notebook.keeper} has the notebook.` : 'Nobody has the notebook.'}</p>
+              <p className="small muted">{room.notebook.keeper ? t.match.hasNotebook(room.notebook.keeper) : t.match.nobodyNotebook}</p>
             )}
-            {room.notebook.notes.length > 0 && <p className="small">Noted: {room.notebook.notes.join(', ')}</p>}
+            {room.notebook.notes.length > 0 && <p className="small">{t.match.noted(room.notebook.notes)}</p>}
           </section>
         )}
 
         {room.moments.length > 0 && (
           <section className="panel" data-testid="moments">
-            <h3 className="plate">Moments</h3>
+            <h3 className="plate">{t.match.moments}</h3>
             <ul className="moments">
               {[...room.moments].reverse().slice(0, 4).map((m, i) => (
                 <li key={`${m.clock}-${i}`}>
@@ -523,11 +496,11 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
           </section>
         )}
 
-        <Eleven lineup={room.lineup} title="Our defence" />
+        <Eleven lineup={room.lineup} title={t.match.ourDefence} />
 
         {room.promises.map((p) => (
           <article key={p.terms} className={`promise-card ${p.status}`} data-testid="promise">
-            <p className="report-dept">Promise {p.status === 'due' ? 'due' : p.status}</p>
+            <p className="report-dept">{t.promise[p.status]}</p>
             <h4>{p.terms}</h4>
           </article>
         ))}
@@ -535,14 +508,12 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
         {room.decisions.length > 0 && (
           <section className="panel">
             <details>
-              <summary className="plate">Votes so far ({room.decisions.length})</summary>
+              <summary className="plate">{t.match.votesSoFar(room.decisions.length)}</summary>
               <ul className="decisions">
                 {room.decisions.map((d, i) => (
                   <li key={i} className={d.passed && !d.voided ? 'ok' : 'no'}>
                     <b>{d.label}</b>
-                    <span>
-                      {d.passed ? (d.voided ? 'too late' : 'yes') : 'no'} {d.yes}–{d.no}, {d.proposer}
-                    </span>
+                    <span>{t.match.decision[d.passed ? (d.voided ? 'tooLate' : 'yes') : 'no'](d.yes, d.no, d.proposer)}</span>
                   </li>
                 ))}
               </ul>

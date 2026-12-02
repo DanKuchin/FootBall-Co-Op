@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { MAX_MEMBERS, money, type DealView, type PreferencesView, type TrainingId } from '@fc/shared';
+import { MAX_MEMBERS, type DealView, type PreferencesView } from '@fc/shared';
 import { connection, type ConnState } from './connection';
+import { rich, useT, type TrainingChoice } from './i18n';
 import { PixelAvatar } from './PixelAvatar';
 import { VoiceBar } from './room/VoiceBar';
-import { Minutes, ROLE_SHORT, Seats, Standing, mmss, roleHolder } from './parts';
+import { Minutes, Seats, Standing, mmss, roleHolder } from './parts';
 
 
 /** Set once this browser has seen the secretary's handover in the lobby. */
@@ -12,6 +13,7 @@ export const hasSeenHandover = () => sawHandover;
 
 /** Before the meeting: read the situation, take a department, open the meeting. */
 export function LobbyView({ state }: { state: ConnState }) {
+  const { t } = useT();
   sawHandover = true;
   const room = state.room!;
   const you = state.you!;
@@ -20,14 +22,14 @@ export function LobbyView({ state }: { state: ConnState }) {
   return (
     <div className="lobby-room">
       <section className="panel handover">
-        <h3 className="plate">From the club secretary</h3>
+        <h3 className="plate">{t.lobby.secretary}</h3>
         {room.handover.map((p) => (
           <p key={p}>{p}</p>
         ))}
       </section>
 
       <section className="departments">
-        <h3 className="plate">Take a department</h3>
+        <h3 className="plate">{t.lobby.takeDepartment}</h3>
         <div className="dept-grid">
           {room.roles.map((role) => {
             const holder = roleHolder(room.roles, room.members, role.id);
@@ -39,17 +41,18 @@ export function LobbyView({ state }: { state: ConnState }) {
                 <div className="dept-foot">
                   {holder ? (
                     <span className="dept-holder">
-                      <PixelAvatar seat={holder.seat} size={26} /> {mine ? 'Yours' : holder.name}
+                      <PixelAvatar seat={holder.seat} size={26} /> {mine ? t.lobby.yours : holder.name}
                     </span>
                   ) : (
-                    <span className="muted">Free</span>
+                    <span className="muted">{t.lobby.free}</span>
                   )}
                   <button
                     className="btn small"
+                    data-testid={`take-${role.id}`}
                     disabled={!online || (!!holder && !mine)}
                     onClick={() => connection.send({ type: 'claim_role', role: role.id })}
                   >
-                    {mine ? 'Give it up' : `Take ${ROLE_SHORT[role.id]}`}
+                    {mine ? t.lobby.giveUp : t.lobby.take[role.id]}
                   </button>
                 </div>
               </article>
@@ -64,10 +67,10 @@ export function LobbyView({ state }: { state: ConnState }) {
         {/* Before the clock starts is the time to find out whether everyone can hear everyone. */}
         <VoiceBar room={room} youId={you.memberId} bell={false} />
         <section className="panel">
-          <h3 className="plate">Ready?</h3>
-          <p className="small">{here < 2 ? 'A vote needs two of you: send the invite link.' : 'This starts the clock.'}</p>
-          <button className="btn primary wide" disabled={!online} onClick={() => connection.send({ type: 'open_meeting' })}>
-            Open the meeting
+          <h3 className="plate">{t.lobby.ready}</h3>
+          <p className="small">{here < 2 ? t.lobby.needTwo : t.lobby.startsClock}</p>
+          <button className="btn primary wide" data-testid="open-meeting" disabled={!online} onClick={() => connection.send({ type: 'open_meeting' })}>
+            {t.lobby.openMeeting}
           </button>
         </section>
         <Minutes log={room.log} />
@@ -93,23 +96,18 @@ export function Deal({ deal }: { deal: DealView }) {
   );
 }
 
-const TRAINING_CHOICES: Array<[string, string]> = [
-  ['', 'No preference'],
-  ['none', 'No focus'],
-  ['recovery', 'Recovery'],
-  ['restDefence', 'Rest defence'],
-  ['buildup', 'Playing out'],
-];
+const TRAINING_CHOICES: TrainingChoice[] = ['', 'none', 'recovery', 'restDefence', 'buildup'];
 
 /** Thursday: each member's own view, lodged privately before anyone talks. It binds nobody. */
 export function OwnView({ prefs, online }: { prefs: PreferencesView; online: boolean }) {
+  const { t } = useT();
   const [pair, setPair] = useState('');
-  const [training, setTraining] = useState('');
+  const [training, setTraining] = useState<TrainingChoice>('');
   const [editing, setEditing] = useState(false);
   const mine = prefs.mine;
   const lodge = () => {
     const [a, b] = pair ? pair.split('+') : [null, null];
-    connection.send({ type: 'prefer', a: a ?? null, b: b ?? null, training: (training || null) as TrainingId | 'none' | null });
+    connection.send({ type: 'prefer', a: a ?? null, b: b ?? null, training: training || null });
     setEditing(false);
   };
   const pass = () => {
@@ -128,27 +126,28 @@ export function OwnView({ prefs, online }: { prefs: PreferencesView; online: boo
   const label = !mine
     ? ''
     : !mine.pair && !mine.training
-      ? 'no preference'
-      : `${mine.pair ? (prefs.pairs.find((p) => p.a === mine.pair![0] && p.b === mine.pair![1])?.label ?? 'a pair') : 'no preference on the pair'}; ${TRAINING_CHOICES.find(([v]) => v === (mine.training ?? ''))![1].toLowerCase()} on training`;
+      ? t.ownView.noPreference
+      : t.ownView.both(
+          mine.pair ? (prefs.pairs.find((p) => p.a === mine.pair![0] && p.b === mine.pair![1])?.label ?? t.ownView.pairUnknown) : t.ownView.pairNone,
+          t.ownView.onTraining[mine.training ?? ''],
+        );
   return (
     <section className="panel own-view" data-testid="own-view">
-      <h3 className="plate">Your view first</h3>
+      <h3 className="plate">{t.ownView.title}</h3>
       {mine && !editing ? (
         <>
-          <p data-testid="own-view-lodged">
-            Lodged: <b>{label}</b>.
-          </p>
-          <button className="link" onClick={() => setEditing(true)}>
-            Change
+          <p data-testid="own-view-lodged">{rich(t.ownView.lodged, { view: <b>{label}</b> })}</p>
+          <button className="link" data-testid="own-view-change" onClick={() => setEditing(true)}>
+            {t.ownView.change}
           </button>
         </>
       ) : (
         <>
-          <p className="small">Private. Binds nobody.</p>
+          <p className="small">{t.ownView.privateNote}</p>
           <label className="field">
-            <span>Centre-backs</span>
-            <select aria-label="Centre-backs" value={pair} onChange={(e) => setPair(e.target.value)}>
-              <option value="">No preference</option>
+            <span>{t.ownView.centreBacks}</span>
+            <select aria-label={t.ownView.centreBacks} data-testid="own-view-pair" value={pair} onChange={(e) => setPair(e.target.value)}>
+              <option value="">{t.ownView.noPreferenceOption}</option>
               {prefs.pairs.map((p) => (
                 <option key={p.label} value={`${p.a}+${p.b}`}>
                   {p.label}
@@ -157,28 +156,28 @@ export function OwnView({ prefs, online }: { prefs: PreferencesView; online: boo
             </select>
           </label>
           <label className="field">
-            <span>Training</span>
-            <select aria-label="Training" value={training} onChange={(e) => setTraining(e.target.value)}>
-              {TRAINING_CHOICES.map(([value, text]) => (
+            <span>{t.ownView.training}</span>
+            <select aria-label={t.ownView.training} data-testid="own-view-training" value={training} onChange={(e) => setTraining(e.target.value as TrainingChoice)}>
+              {TRAINING_CHOICES.map((value) => (
                 <option key={value} value={value}>
-                  {text}
+                  {t.training[value]}
                 </option>
               ))}
             </select>
           </label>
-          <button className="btn primary wide" disabled={!online} onClick={lodge}>
-            Lodge my view
+          <button className="btn primary wide" data-testid="lodge-view" disabled={!online} onClick={lodge}>
+            {t.ownView.lodge}
           </button>
           {!mine && (
             <button className="btn wide" data-testid="no-preference" disabled={!online} onClick={pass}>
-              No preference
+              {t.ownView.noPreferenceOption}
             </button>
           )}
         </>
       )}
       {prefs.waitingFor.length > 0 && (
         <p className="muted small" data-testid="own-view-deadline">
-          Voting opens in {opensIn}s, or when {prefs.waitingFor.join(' and ')} answer{prefs.waitingFor.length === 1 ? 's' : ''}.
+          {t.ownView.deadline(opensIn, prefs.waitingFor)}
         </p>
       )}
     </section>

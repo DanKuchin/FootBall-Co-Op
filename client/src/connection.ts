@@ -1,8 +1,10 @@
 import {
   CLOSE_SUPERSEDED,
+  cleanName,
   normalizeRoomCode,
   type CalloutView,
   type ClientMessage,
+  type ErrorCode,
   type LineHeight,
   type MatchFrame,
   type MatchPhase,
@@ -11,6 +13,7 @@ import {
   type RoomView,
   type ServerMessage,
 } from '@fc/shared';
+import { currentDict, setRoomLang, uiLang, type LobbyErrorKey } from './i18n';
 
 // The browser's link to the room server. It sends intentions and keeps the
 // last confirmed state. A dropped socket is resumed with the stored seat
@@ -38,8 +41,11 @@ export interface ConnState {
   board: Scoreboard | null;
   /** serverNow - Date.now(), measured when the last room update arrived. */
   clockOffsetMs: number;
-  /** Shown on the lobby (e.g. "room not found"). */
-  lobbyError: string | null;
+  /**
+   * Why the first screen could not get into a room. Shown from the dictionary by
+   * its key when the dictionary has it, else in the server's own words.
+   */
+  lobbyError: { key: LobbyErrorKey; message: string } | null;
   /** A refused action while in the room (e.g. "another vote is already open"). */
   notice: { id: number; text: string } | null;
 }
@@ -86,6 +92,19 @@ export function roomCodeFromUrl(): string {
 
 export function hasSeat(code: string): boolean {
   return !!readSeat(code);
+}
+
+/**
+ * What a refused hello means. Before a room exists the server's catch-all codes
+ * each mean one thing the browser can tell apart by what it asked for.
+ */
+function lobbyErrorKey(hello: ClientMessage, code: ErrorCode): LobbyErrorKey {
+  if (code === 'bad_request' && (hello.type === 'create_room' || hello.type === 'join_room')) {
+    if (!cleanName(hello.name)) return 'bad_name';
+    if (hello.type === 'create_room' && hello.demo) return 'demo_unavailable';
+  }
+  if (code === 'not_allowed' && hello.type === 'create_room') return 'server_full';
+  return code;
 }
 
 function countBits(n: number): number {
@@ -159,13 +178,17 @@ export class Connection {
 
   private set(patch: Partial<ConnState>): void {
     if (patch.room) for (const m of patch.room.members) this.positions.set(m.id, m.pos);
+    // The screens speak the room's language while we are in one.
+    if (patch.room !== undefined) setRoomLang(patch.room ? patch.room.lang : null);
     this.state = { ...this.state, ...patch };
     for (const fn of this.listeners) fn();
   }
 
+  /** The new room is played in the language its creator chose on the first screen. */
   createRoom(name: string, demo?: 'thursday'): void {
     this.rememberName(name);
-    this.open(demo ? { type: 'create_room', name, demo } : { type: 'create_room', name }, 'connecting');
+    const lang = uiLang();
+    this.open(demo ? { type: 'create_room', name, demo, lang } : { type: 'create_room', name, lang }, 'connecting');
   }
 
   joinRoom(code: string, name: string): void {
@@ -184,7 +207,7 @@ export class Connection {
 
   send(msg: ClientMessage): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else this.notify('Not connected. Your action was not sent.');
+    else this.notify(currentDict().connection.notSent);
   }
 
   /** Back to the lobby. The seat stays stored, so the invite link still resumes it. */
@@ -296,7 +319,7 @@ export class Connection {
             ws.close();
             this.seat = null;
             this.lastFrame = null;
-            this.set({ status: 'idle', you: null, room: null, match: null, board: null, lobbyError: msg.message });
+            this.set({ status: 'idle', you: null, room: null, match: null, board: null, lobbyError: { key: lobbyErrorKey(hello, msg.code), message: msg.message } });
           }
           break;
       }
@@ -320,7 +343,7 @@ export class Connection {
         return;
       }
       if (this.state.status === 'connecting') {
-        this.set({ status: 'idle', lobbyError: 'Could not reach the room server.' });
+        this.set({ status: 'idle', lobbyError: { key: 'unreachable', message: currentDict().errors.unreachable ?? '' } });
       }
     };
   }

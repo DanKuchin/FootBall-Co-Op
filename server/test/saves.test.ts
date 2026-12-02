@@ -139,7 +139,7 @@ describe('the Thursday demo', () => {
     };
     pass('select:reyes:brennan');
     pass('train:recovery');
-    pass('day.close');
+    for (const m of [sam, jo]) room.handle(m.id, { type: 'ready', ready: true }, now);
     run(200);
     expect(room.phase).toBe('matchday');
     expect(room.view(now, sam.id).lineup.map((x) => x.name)).toEqual(['Pryce', 'Adeyemi', 'Hallam', 'Reyes', 'Soto']);

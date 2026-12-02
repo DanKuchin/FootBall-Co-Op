@@ -164,4 +164,31 @@ describe('what you can do depends on where you stand', () => {
     expect(usage[0]!.waitedSec).toBeGreaterThanOrEqual(5);
     expect(usage[1]).toMatchObject({ name: 'Ben', lookedOwn: 0, lookedOthers: 1, waitedSec: 0 });
   });
+
+  it('moves on when everyone present says they are ready, without a vote, and never waits for a seat that has gone', () => {
+    const { room, members, clock, pass } = meeting();
+    const [ana, ben] = members as [typeof members[0], typeof members[0]];
+    expect(room.view(clock.now, ana!.id).gate).toBeNull(); // nothing to move on from while the offer is open
+    pass('meeting.close'); // calling the deadline is a real decision, and stays a vote
+    expect(room.phase).toBe('aftermath');
+    let view = room.view(clock.now, ana!.id);
+    expect(view.gate).toEqual({ label: 'Go to the match', note: 'Any offer still open is left behind. The eleven is set from the decisions made so far.' });
+    expect(view.proposals.some((p) => p.actionId === 'meeting.close')).toBe(false);
+    room.handle(ana!.id, { type: 'ready', ready: true }, clock.now);
+    view = room.view(clock.now, ben!.id);
+    expect(view.members.map((m) => m.ready)).toEqual([true, false]);
+    expect(room.phase).toBe('aftermath');
+    // She can change her mind.
+    room.handle(ana!.id, { type: 'ready', ready: false }, clock.now);
+    expect(room.view(clock.now, ben!.id).members[0]!.ready).toBe(false);
+    room.handle(ana!.id, { type: 'ready', ready: true }, clock.now);
+    // Ben drops out: the one person left is everyone present.
+    room.setConnected(ben!.id, false, clock.now);
+    room.handle(ana!.id, { type: 'ready', ready: false }, clock.now);
+    room.handle(ana!.id, { type: 'ready', ready: true }, clock.now);
+    expect(room.phase).toBe('matchday');
+    expect(room.logText().some((l) => /Everyone is ready: go to the match\./.test(l))).toBe(true);
+    expect(room.ballot).toBeNull();
+    expect(room.view(clock.now, ana!.id).members.every((m) => !m.ready)).toBe(true);
+  });
 });

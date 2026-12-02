@@ -381,7 +381,10 @@ describe('the week: review, club day and the second match', () => {
       expect([...ana.desk, ...ben.desk].map((c) => c.id).sort()).toEqual(['day-ana', 'day-dev', 'day-rec', 'day-tac']);
       expect(ana.desk.every((c) => c.headline.length > 20)).toBe(true);
       expect(ana.physio.join(' ')).toMatch(branch === 'keep' ? /Hallam \(34\): fit to start, but about \d+% short of his usual pace/ : /Reyes: (fresh|played)/);
-      expect(ana.proposals.map((p) => p.actionId)).toEqual(expect.arrayContaining(['train:recovery', 'train:restDefence', 'train:buildup', 'day.close']));
+      expect(ana.proposals.map((p) => p.actionId)).toEqual(expect.arrayContaining(['train:recovery', 'train:restDefence', 'train:buildup']));
+      // Handing in the team sheet is a ready check, not a vote.
+      expect(ana.proposals.some((p) => p.actionId === 'day.close')).toBe(false);
+      expect(ana.gate).toMatchObject({ label: 'Hand in the team sheet' });
       expect(ana.proposals.filter((p) => p.actionId.startsWith('select:')).length).toBe(starter === 'Reyes' ? 0 : 2);
       expect(ana.promises).toEqual([]);
     };
@@ -464,7 +467,7 @@ describe('the week: review, club day and the second match', () => {
       { terms: 'The board promised Reyes a start against Northgate.', status: 'due', detail: 'Approved 2–0 on Tuesday, proposed by Ana.' },
     ]);
     const proposal = (id: string) => view.proposals.find((p) => p.actionId === id)!;
-    expect(proposal('day.close').terms).toMatch(/promised Reyes a start against Northgate\. Approved 2–0 on Tuesday, proposed by Ana\. He is NOT in this eleven: handing it in breaks the promise/);
+    expect(view.gate!.note).toMatch(/promised Reyes a start against Northgate\. Approved 2–0 on Tuesday, proposed by Ana\. He is NOT in this eleven: handing it in breaks the promise/);
     expect(proposal(`select:${kid}:${sc.partnerId}`).terms).toMatch(/This selection keeps that promise/);
     expect(proposal(`select:${kid}:${sc.captainId}`).terms).toMatch(/Marlow takes the armband.*keeps that promise/);
 

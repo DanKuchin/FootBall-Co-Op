@@ -127,8 +127,9 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await ana.page.waitForFunction(() => window.__fc.getState().room.phase === 'aftermath', null, { timeout: 60000 });
   note('Meeting length', `${Math.round((Date.now() - opened) / 1000)} s from opening to the deadline being called`);
   await ana.page.waitForFunction(() => window.__fc.getState().room.deals[2].status !== 'unknown', null, { timeout: 60000 });
-  await propose(ana, 'End the meeting and go to the match');
-  await vote(ben, 'yes');
+  const ready = (p) => p.page.getByTestId('ready').click();
+  await ready(ana);
+  await ready(ben);
   await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 30000 });
 
   // --- Tuesday -----------------------------------------------------------------------
@@ -201,8 +202,8 @@ const note = (k, v) => { notes.push([k, v]); console.log(`      ${k}: ${v}`); };
   await vote(ana, 'yes');
   await settled(ben, focus);
   say(`Training: ${focus.toLowerCase()}.`);
-  await propose(ana, 'Hand in the team sheet');
-  await vote(ben, 'yes');
+  await ready(ana);
+  await ready(ben);
   await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 30000 });
   note('Thursday length', `${Math.round((Date.now() - thursday) / 1000)} s`);
 

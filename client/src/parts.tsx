@@ -315,8 +315,8 @@ export function Report({
             <li key={line}>{line}</li>
           ))}
         </ul>
+        <p className="basis">How solid: {card.basis}</p>
       </details>
-      <p className="basis">How solid: {card.basis}</p>
       {footer && <div className="report-actions">{footer}</div>}
     </article>
   );

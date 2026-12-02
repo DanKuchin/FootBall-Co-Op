@@ -33,7 +33,10 @@ describe('what the staff know', () => {
 
   it('says so when the evidence is thin', () => {
     expect(evidence.find((c) => c.id === 'dev-kid')!.basis).toMatch(/^Thin: 2 watched/);
-    expect(evidence.find((c) => c.id === 'tac-press')!.lines.join(' ')).toMatch(/barely defended deep \(2 spells\)/);
+    // Short enough to be read against a five-minute clock: a sentence to say, and at most two or three lines behind it.
+    const words = (t: string) => t.trim().split(/\s+/).length;
+    expect(evidence.every((c) => c.lines.length <= 3)).toBe(true);
+    expect(evidence.reduce((n, c) => n + words(c.headline) + words(c.lines.join(' ')), 0)).toBeLessThan(600);
     // Tuesday's live vote has a report behind it, drawn from a match already played.
     expect(evidence.find((c) => c.id === 'tac-press')!.headline).toMatch(/won it in that side's half about \d+\.\d times a spell/);
   });

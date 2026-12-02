@@ -281,6 +281,22 @@ export function BoardroomView({ state }: { state: ConnState }) {
         <aside className="side">
           <Seats members={room.members} youId={you.memberId} ballot={room.ballot} where />
           <Standing standing={room.standing} compact />
+          {room.gate && (
+            <section className="panel ready-gate" data-testid="gate">
+              <h3 className="plate">When you are done</h3>
+              <p className="small">{room.gate.note}</p>
+              <button className={`btn wide${me?.ready ? '' : ' primary'}`} data-testid="ready" disabled={!online} onClick={() => connection.send({ type: 'ready', ready: !me?.ready })}>
+                {me?.ready ? 'You are ready (click to take it back)' : `Ready: ${room.gate.label.toLowerCase()}`}
+              </button>
+              <p className="muted small" data-testid="ready-who">
+                {(() => {
+                  const here = room.members.filter((m) => m.connected);
+                  const waiting = here.filter((m) => !m.ready).map((m) => (m.id === you.memberId ? 'you' : m.name));
+                  return waiting.length === here.length ? 'It happens when everyone here is ready, or when the clock runs out. No vote needed.' : `Waiting for ${waiting.join(' and ')}.`;
+                })()}
+              </p>
+            </section>
+          )}
           {day && room.preferences && <OwnView prefs={room.preferences} online={online} />}
           {room.ballot && <BallotPaper ballot={room.ballot} members={room.members} />}
           {!room.ballot && room.lastBallot && <BallotPaper ballot={room.lastBallot} members={room.members} />}

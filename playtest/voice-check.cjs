@@ -133,7 +133,7 @@ const QUIET = 0.002;
   };
   await pass('Call the deadline now');
   await ana.page.waitForFunction(() => window.__fc.getState().room.phase === 'aftermath');
-  await pass('End the meeting and go to the match');
+  for (const p of people) await p.page.getByTestId('ready').click();
   await ana.page.getByRole('button', { name: 'Kick off' }).click();
   await sleep(1500);
   heard = await listen();

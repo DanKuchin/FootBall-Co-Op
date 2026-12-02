@@ -181,7 +181,12 @@ describe('room server over WebSocket', () => {
     await ben2.until(() => !!ben2.welcome, 'ben resumes after restart');
     await carry(ana2, ben2, 'meeting.close');
     await ana2.until(() => ana2.room!.phase === 'aftermath', 'deadline called');
-    await carry(ben2, ana2, 'meeting.close');
+    // Leaving the meeting is not a vote: one of them saying "ready" is not enough, both is.
+    expect(ana2.room!.gate).toMatchObject({ label: 'Go to the match' });
+    ben2.send({ type: 'ready', ready: true });
+    await ana2.until(() => ana2.room!.members[1]!.ready, 'Ben shown as ready');
+    expect(ana2.room!.phase).toBe('aftermath');
+    ana2.send({ type: 'ready', ready: true });
     await ana2.until(() => ana2.room!.phase === 'matchday', 'matchday');
     await ben2.until(() => ben2.match!.home.players[2]!.name === 'Maddox', 'new eleven on the TV');
     expect(ben2.match!.home.players.find((p) => p.captain)!.name).toBe('Marlow');

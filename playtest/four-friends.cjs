@@ -178,9 +178,12 @@ const check = (name, ok, detail = '') => {
   r = await room(ana);
   say(`News on the target they did not wait for: ${r.deals[2].statusText}`);
   await shot(di, '08-di-aftermath.png');
-  await propose(di, 'End the meeting and go to the match');
-  await vote(ana, 'yes');
-  await vote(cy, 'yes');
+  // Leaving the meeting is not a vote: everyone says they are ready.
+  const ready = (p) => p.page.getByTestId('ready').click();
+  await ready(di);
+  await sleep(300);
+  check('one person being ready does not move the board on, and everyone sees who it is waiting for', (await room(ana)).phase === 'aftermath' && /Waiting for you and Ben and Cy/.test(await ana.page.getByTestId('ready-who').innerText()), await ana.page.getByTestId('ready-who').innerText());
+  for (const p of [ana, ben, cy]) await ready(p);
   await ben.page.getByRole('button', { name: 'Kick off' }).waitFor();
   await sleep(600);
   await shot(ben, '09-ben-before-kick-off.png');
@@ -275,11 +278,8 @@ const check = (name, ok, detail = '') => {
   await vote(ana, 'yes');
   await vote(cy, 'yes');
   await settled(ben, 'Train rest defence');
-  await propose(ana, 'Hand in the team sheet');
-  await cy.page.getByTestId('ballot').waitFor();
-  check('handing in the sheet says plainly that it breaks the promise', await cy.page.getByText(/NOT in this eleven: handing it in breaks the promise/).first().isVisible());
-  await vote(ben, 'yes');
-  await vote(cy, 'yes');
+  check('handing in the sheet says plainly that it breaks the promise', /NOT in this eleven: handing it in breaks the promise/.test(await cy.page.getByTestId('gate').innerText()));
+  for (const p of everyone) await ready(p);
   await ben.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 20000 });
   r = await room(ben);
   check('the broken promise is recorded with the player\'s response', r.promises[0].status === 'broken' && /left out after being promised/.test(r.promises[0].detail));

@@ -181,6 +181,8 @@ interface FixtureRecord {
   behindTicks?: number[];
   /** Per centre-back (index in the eleven): times an opponent ran at him with the ball and went past, and times he took it off one. */
   takeOns?: Record<number, { beaten: number; stopped: number }>;
+  /** For Saturday: what was on the table and what had been shown on the TV when the team sheet went in. */
+  seen?: { table: string[]; clips: string[] };
 }
 
 type Stage = 'meeting' | 'match1' | 'day' | 'match2' | 'monday';
@@ -307,6 +309,9 @@ export class Room {
   private lastUsageMs: number | null = null;
   /** What each browser says about its voice connection to each other member ("from>to"). */
   private links = new Map<string, LinkState>();
+  /** Members who have said they are ready to move on, and the stage they said it in. */
+  private ready = new Set<string>();
+  private readyPhase: RoomPhase | null = null;
   private linkFailures = new Set<string>();
   /** Per member: time spent waiting on others, and which reports they opened. */
   private usage: Record<string, { waitMs: number; looks: string[] }> = {};
@@ -459,6 +464,8 @@ export class Room {
         return this.ringBell(member, nowMs);
       case 'mic':
         return this.setMic(member, msg.state);
+      case 'ready':
+        return this.setReady(member, msg.ready === true, nowMs);
       case 'voice_link':
         return this.setLink(member, msg.to, msg.state);
       case 'look':
@@ -512,6 +519,42 @@ export class Room {
     if (this.bell) return; // it is already ringing
     this.bell = { byId: member.id, untilMs: nowMs + BOARDROOM.bellSec * 1000 };
     this.addLog('room', `${member.name} rang the bell.`);
+    this.listener?.roomChanged();
+  }
+
+  /** What "ready" means right now, if anything: leaving the meeting for the match, or handing in the team sheet. */
+  private gate(): RoomView['gate'] {
+    if (this.phase === 'aftermath') return { label: 'Go to the match', note: this.wording('meeting.close')!.terms };
+    if (this.phase === 'clubday') return { label: 'Hand in the team sheet', note: this.wording('day.close')!.terms };
+    return null;
+  }
+
+  /**
+   * Moving on is procedure, not a decision: no ballot, no countdown. Each member says when they are
+   * done, and when everyone present has, the board moves on. The clock still does it for them if they never do.
+   */
+  private setReady(member: Member, ready: boolean, nowMs: number): void {
+    const gate = this.gate();
+    if (!gate) return;
+    if (this.readyPhase !== this.phase) {
+      this.ready.clear();
+      this.readyPhase = this.phase;
+    }
+    if (ready === this.ready.has(member.id)) return;
+    if (ready) this.ready.add(member.id);
+    else this.ready.delete(member.id);
+    const present = this.members.filter((m) => m.connected);
+    if (ready && present.length > 0 && present.every((m) => this.ready.has(m.id)) && !this.ballot) {
+      this.ready.clear();
+      this.addLog('room', `Everyone is ready: ${gate.label.charAt(0).toLowerCase()}${gate.label.slice(1)}.`);
+      if (this.phase === 'aftermath') {
+        commit(this.club, this.sc, 'meeting.close');
+        this.afterClubEvents(settleClock(this.club), nowMs);
+      } else {
+        this.club.dayClosesAtMs = this.club.dayMs;
+      }
+      this.listener?.dirty();
+    }
     this.listener?.roomChanged();
   }
 
@@ -1023,13 +1066,13 @@ export class Room {
   /** Decisions that belong to the current phase. */
   private actionsNow(): ActionId[] {
     if (this.phase === 'meeting') return ['bid.accept', 'firm.sign', 'promise.make', 'meeting.close'];
-    if (this.phase === 'aftermath') return ['lead.sign', 'promise.make', 'meeting.close'];
+    if (this.phase === 'aftermath') return ['lead.sign', 'promise.make'];
     if (this.phase === 'matchday') return this.matchPlans().filter((id) => !this.inForce(id));
     if (this.phase === 'clubday') {
       const starters = this.sc.centreBacks.filter((id) => this.xi.includes(id));
       const swaps = this.benchIds().flatMap((inId) => starters.map((outId): ActionId => `select:${inId}:${outId}`));
       const business: ActionId[] = this.club.lead === 'available' ? ['lead.sign'] : [];
-      return [...business, ...swaps, 'train:recovery', 'train:restDefence', 'train:buildup', 'day.close'];
+      return [...business, ...swaps, 'train:recovery', 'train:restDefence', 'train:buildup'];
     }
     if (this.phase === 'monday') return ['loan.accept', 'week.close'];
     return [];
@@ -1255,11 +1298,20 @@ export class Room {
       this.addLog('room', `Promise ${kept ? 'kept' : 'broken'}. ${this.club.promiseResponse}`);
       this.supporters(kept ? 'kept' : 'broken');
     }
+    const all = [...this.dayEvidence, ...this.world.evidence];
+    const seen = {
+      table: this.shared.flatMap((x) => {
+        const card = all.find((c) => c.id === x.evidenceId);
+        return card ? [`${card.title} (${ROLES[card.role].title.toLowerCase()}, from ${this.members.find((m) => m.id === x.byId)?.name ?? 'someone'})`] : [];
+      }),
+      clips: [...this.clipsShown],
+    };
     this.fixture = 2;
     this.tv = null;
     this.shared = [];
     if (this.club.lead === 'available') this.club.lead = 'expired'; // the team sheet is in: that deal is gone
     this.startPassage();
+    this.records[1]!.seen = seen;
     const t = this.club.training;
     this.addLog('match', `The team sheet is in. ${t ? `Training focus: ${TRAINING[t].label.toLowerCase()}.` : 'No training focus was chosen.'}`);
   }
@@ -1747,7 +1799,7 @@ export class Room {
    */
   private informed(): string[] {
     const votes = this.decisions.filter((d) => d.stage === 'day' && d.passed && d.seen);
-    const last = votes.at(-1);
+    const last = this.records[1]?.seen ? { seen: this.records[1].seen } : votes.at(-1);
     if (!last?.seen) return [];
     const r = this.records[0];
     const lines: string[] = [];
@@ -2031,7 +2083,7 @@ export class Room {
     const sc = this.sc;
     const c = this.club;
     const me = this.members.find((m) => m.id === memberId);
-    const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, seat: m.seat, roles: m.roles, pos: [Math.round(m.pos[0]), Math.round(m.pos[1])], at: m.at, mic: m.mic }));
+    const members: MemberView[] = this.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, seat: m.seat, roles: m.roles, pos: [Math.round(m.pos[0]), Math.round(m.pos[1])], at: m.at, mic: m.mic, ready: this.readyPhase === this.phase && this.ready.has(m.id) }));
     const last = [...this.records].reverse().find((r) => r?.finished && r.engine === ENGINE_VERSION);
     const cap = playerById(sc, sc.captainId);
     const meeting = this.phase === 'meeting' || this.phase === 'aftermath';
@@ -2070,6 +2122,7 @@ export class Room {
         return card ? [{ card, sharedById: s.byId }] : [];
       }),
       visiting: me ? this.visiting(me) : [],
+      gate: this.gate(),
       standing: standingView(this.sc, this.club, this.results(), this.phase === 'done'),
       voice: this.voice(nowMs),
       replays:

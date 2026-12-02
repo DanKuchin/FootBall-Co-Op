@@ -69,7 +69,7 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
   const out = castleton.out;
   const oneIn = (a: number, b: number) => (a <= 0 ? 'never' : `one time in ${Math.max(1, Math.round(b / a))}`);
 
-  return [
+  const all: EvidenceCard[] = [
     // ---- Recruitment
     {
       id: 'rec-bid',
@@ -89,8 +89,7 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       headline: `${firm.name} is ours today for ${money(sc.firm.feeK)}, but only if ${cap.name}'s wage leaves the bill first.`,
       lines: [
         `Wages ${money(sc.firm.wageK)} a week. ${sc.firm.clause} With ${cap.name} still here the bill would be ${money(squadWages + sc.firm.wageK)} against a budget of ${money(sc.club.wageBudgetK)}.`,
-        `Our scouts saw him at ${sc.firm.from}: he ${headers(iFirm)}, and there were ${races(iFirm)}.`,
-        'We have never seen him in our back four. His agent wants an answer by the same deadline.',
+        `Our scouts saw him at ${sc.firm.from}: he ${headers(iFirm)}, and there were ${races(iFirm)}. We have never seen him in our back four.`,
       ],
       basis: basis(iFirm, `at ${sc.firm.from}`, sp),
     },
@@ -101,7 +100,7 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       headline: `${lead.name} looks the better player and is a coin toss: waiting for him means passing on ${firm.name}.`,
       lines: [
         `${money(sc.lead.feeK)} and ${money(sc.lead.wageK)} a week. We cannot pay that fee unless ${cap.name} is sold first.`,
-        sc.lead.clause,
+        `${sc.lead.clause} Our contact thinks it is about ${Math.round(sc.lead.chance * 100)}–${Math.round((1 - sc.lead.chance) * 100)} whether they let him go.`,
         `Our scout abroad saw him win ${iLead.headersWon} of ${plural(iLead.headersWon + iLead.headersLost, 'contested header')}, with ${races(iLead)}. It is a different league.`,
         `Our contact thinks it is about ${Math.round(sc.lead.chance * 100)}–${Math.round((1 - sc.lead.chance) * 100)} whether they let him go.`,
       ],
@@ -127,7 +126,7 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       title: `Our high line with ${cap.name}`,
       headline: `The high line is how we create chances, and it is where ${cap.name} gets run at.`,
       lines: [
-        `In December opponents played ${plural(high.behindTried, 'ball')} in behind us in ${high.spells} spells, ${high.racesFaced} of them into ${cap.name}'s channel. The runner got there ${plural(high.behindReached, 'time')}.`,
+        `In December opponents played ${plural(high.behindTried, 'ball')} in behind us in ${high.spells} spells, ${high.racesFaced} of them on ${cap.name}'s side. The runner got there ${plural(high.behindReached, 'time')}.`,
         `They reached our final third about ${rate(high.thirdEntries, high)} times a spell and had ${plural(high.shots, 'shot')} in all.`,
         `Our own chances were worth about ${worth(high.valueFor, high)} of a goal a spell.`,
       ],
@@ -226,6 +225,21 @@ export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[]
       clipId: clip('behind'),
     },
   ];
+  // One line of evidence behind most headlines: the one a board member would actually repeat. More went unread against a five-minute clock.
+  const KEEP: Record<string, number[]> = {
+    'rec-firm': [1],
+    'rec-lead': [1],
+    'tac-high': [0],
+    'tac-press': [2],
+    'tac-without': [0],
+    'dev-kid': [0],
+    'dev-promise': [1],
+    'ana-prevents': [1],
+    'ana-through': [0],
+    'ana-exposed': [2],
+  };
+
+  return all.map((c) => (KEEP[c.id] ? { ...c, lines: KEEP[c.id]!.map((k) => c.lines[k]!).filter(Boolean) } : c));
 }
 
 /** What is known on the club day, after the first match. */

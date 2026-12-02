@@ -28,6 +28,11 @@ export function setup(names: string[], roll = 0) {
   };
   /** Propose and carry a vote with every member saying yes. */
   const pass = (actionId: ActionId) => {
+    // Leaving the meeting and handing in the team sheet are not votes: everyone says they are ready.
+    if (actionId === 'day.close' || (actionId === 'meeting.close' && room.phase === 'aftermath')) {
+      for (const m of members) room.handle(m.id, { type: 'ready', ready: true }, clock.now);
+      return '';
+    }
     room.handle(members[0]!.id, { type: 'propose', actionId }, clock.now);
     const ballotId = room.ballot?.id;
     for (const m of members.slice(1)) {

@@ -147,6 +147,8 @@ export interface MemberView {
   at: StationId | null;
   /** Their microphone, as they last reported it. 'off' means they have not joined voice. */
   mic: MicState;
+  /** They have said they are ready to move on (when there is something to move on from). */
+  ready: boolean;
 }
 
 // --------------------------------------------------------------- boardroom
@@ -454,6 +456,8 @@ export interface RoomView {
   /** Who hears whom right now. */
   voice: VoiceView;
   standing: StandingView;
+  /** Moving on is not a decision, so it is not a vote: everyone says they are ready. Null when there is nothing to move on from. */
+  gate: null | { label: string; note: string };
   /** Moments from the last match that anyone can put back on the TV between matches. */
   replays: Array<{ clipId: string; clock: string; text: string }>;
   /** During a match: the notebook recruitment keeps. Null when there is no match on. */
@@ -578,6 +582,8 @@ export type ClientMessage =
   /** Ring the bell: the whole room hears everyone for a short while. */
   | { type: 'bell' }
   | { type: 'mic'; state: MicState }
+  /** "I am done here": when everyone present has said so, the board moves on without a vote. */
+  | { type: 'ready'; ready: boolean }
   /** "My voice connection to this member is in this state." Shown to everyone, so a broken one is obvious. */
   | { type: 'voice_link'; to: string; state: LinkState }
   /** Voice set-up between two browsers, passed on untouched to `to`. */

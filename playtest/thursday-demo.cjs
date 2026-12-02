@@ -135,12 +135,14 @@ const check = (what, ok, detail = '') => {
   await Promise.all([go(sam, 'table'), go(jo, 'table')]);
   check('at the table both see the physio, the promise and the result', (await jo.page.getByTestId('physio').innerText()).includes('Hallam (34)') && (await jo.page.getByTestId('promise').count()) === 1);
   await shot(jo, '06-jo-back-at-the-table.png');
-  for (const [who, label] of [[sam, 'Start Reyes instead of Brennan'], [jo, 'Train for recovery'], [sam, 'Hand in the team sheet']]) {
+  for (const [who, label] of [[sam, 'Start Reyes instead of Brennan'], [jo, 'Train for recovery']]) {
     await who.page.getByRole('button', { name: label, exact: true }).click();
     await sleep(1500); // read the terms
     await vote(other(who), 'yes');
-    if (label !== 'Hand in the team sheet') await settled(who, label);
+    await settled(who, label);
   }
+  // The team sheet is a ready check, not a vote.
+  for (const p of [sam, jo]) await p.page.getByTestId('ready').click();
   await jo.page.getByRole('button', { name: 'Kick off' }).waitFor({ timeout: 30000 });
   const thursdaySec = Math.round((Date.now() - thursday) / 1000);
   say(`Team sheet in after ${thursdaySec} s of Thursday: Hallam + Reyes, recovery.`);

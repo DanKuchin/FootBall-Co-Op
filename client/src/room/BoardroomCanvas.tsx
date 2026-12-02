@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BOARDROOM, type RoomView, type StationId } from '@fc/shared';
 import { connection } from '../connection';
+import { keyLetter, useT } from '../i18n';
 import { seatColor } from '../seats';
 import { paintBell, paintPerson, paintRoom, paintTvOn } from './art';
 
@@ -48,6 +49,7 @@ export function BoardroomCanvas({
   /** A word under a station's name plate ("your reports", "Ben is here"). */
   marks: Partial<Record<StationId, string>>;
 }) {
+  const { t } = useT();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const tags = useRef(new Map<string, HTMLDivElement>());
@@ -151,7 +153,7 @@ export function BoardroomCanvas({
       connection.sendQuiet({ type: 'walk', x: at[0] + dx * 26, y: at[1] + dy * 26 });
     };
     const down = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
+      const k = keyLetter(e);
       if (!DIRS[k] || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
       if (!held.has(k)) {
@@ -160,7 +162,7 @@ export function BoardroomCanvas({
       }
     };
     const up = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
+      const k = keyLetter(e);
       if (!held.delete(k)) return;
       const at = connection.positions.get(live.current.youId);
       // Let go: stop where you are.
@@ -196,9 +198,9 @@ export function BoardroomCanvas({
               data-testid={`go-${id}`}
               style={{ left: `${(PLATES[id].x / B.w) * 100}%`, top: `${(PLATES[id].y / B.h) * 100}%` }}
               onClick={() => walkTo(id, youId)}
-              title={`Walk to ${B.stations[id].label.toLowerCase()}`}
+              title={t.boardroom.walkTo[id]}
             >
-              {B.stations[id].label}
+              {t.stations[id]}
               {marks[id] && <small>{marks[id]}</small>}
             </button>
           );
@@ -214,8 +216,8 @@ export function BoardroomCanvas({
             style={{ borderColor: seatColor(m.seat) }}
           >
             {m.name}
-            {m.mic === 'muted' && <i className="mic muted" title="Muted" />}
-            {m.mic === 'on' && <i className="mic on" title="Microphone on" />}
+            {m.mic === 'muted' && <i className="mic muted" title={t.voice.mutedTitle} />}
+            {m.mic === 'on' && <i className="mic on" title={t.voice.micOnTitle} />}
           </div>
         ))}
       </div>

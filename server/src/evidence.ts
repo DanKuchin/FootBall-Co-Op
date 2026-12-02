@@ -42,8 +42,11 @@ function basis(w: Watch, where: string, spellText: string): string {
   return `Thin: ${w.spells} watched ${spellText} spells ${where}. One good or bad afternoon moves every number here.`;
 }
 
-const spellText = (sc: RescueScenario) =>
-  sc.passage.durationSec >= 120 ? `${Math.round(sc.passage.durationSec / 60)}-minute` : `${sc.passage.durationSec}-second`;
+/** How long a watched spell is, on the match clock. */
+const spellText = (sc: RescueScenario) => {
+  const sec = sc.passage.durationSec * (sc.passage.clockRate ?? 1);
+  return sec >= 120 ? `${Math.round(sec / 60)}-minute` : `${sec}-second`;
+};
 
 /** The reports for the meeting about the bid. */
 export function buildEvidence(sc: RescueScenario, ins: Insights): EvidenceCard[] {

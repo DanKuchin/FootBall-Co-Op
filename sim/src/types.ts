@@ -46,6 +46,12 @@ export interface PassageDef {
   seed: number;
   startClockSec: number;
   durationSec: number;
+  /**
+   * Match-clock seconds shown for each second of football played. A passage
+   * compresses the football like a highlights programme: at 3, ten minutes of
+   * play stands for the last half hour. Only what the clock reads changes.
+   */
+  clockRate?: number;
   score: { home: number; away: number };
   startingPossession: TeamId;
   /** Who has the ball when the passage opens. Defaults to a central midfielder. */

@@ -48,6 +48,7 @@ import {
 import { planPath, stepAlong, type Spot } from './boardroom';
 import {
   ENGINE_VERSION,
+  matchClock,
   addEvent,
   applyInstruction,
   createMatch,
@@ -75,6 +76,10 @@ import type { EvidenceCard } from '@fc/shared';
 const TICK_MS = 1000 / TICKS_PER_SECOND;
 const FRAME_EVERY_TICKS = 2;
 const MAX_CATCH_UP_TICKS = 10;
+/** How many ticks of football a quiet moment plays at once, and how near a goal the ball must be for it not to be quiet. */
+const FAST_FORWARD = 6;
+const BUILD_UP_SPEED = 3;
+const DANGER_ZONE = 23;
 const LOG_LIMIT = 80;
 const CHECKPOINT_EVERY_TICKS = 100;
 const CLIP_FRAME_MS = 100;
@@ -161,9 +166,11 @@ interface FixtureRecord {
   finished: boolean;
   /** The match-engine version it was played under. Only the same engine can replay it exactly. */
   engine: number;
-  /** The seed it was played from, and how long it lasted. Absent in older saves, which used the scenario's own. */
+  /** The seed it was played from, how long it lasted and what its clock read. Absent in older saves. */
   seed?: number;
   spellSec?: number;
+  clockRate?: number;
+  startClockSec?: number;
   /** Moments recruitment noted during the match, to bring back as clips. */
   marks?: Array<{ tick: number; clock: string; by: string }>;
 }
@@ -279,6 +286,10 @@ export class Room {
     cues: Array<{ tick: number; who: number; text: string; good: boolean }>;
   } | null = null;
   private tvSeq = 0;
+  private speed = 1;
+  private wallTick = 0;
+  /** The last tick at which something worth seeing at normal speed happened. */
+  private lastBeatTick = -9999;
   private lastWalkMs: number | null = null;
   private whereTick = 0;
   private bell: { byId: string; untilMs: number } | null = null;
@@ -631,7 +642,15 @@ export class Room {
   private defOf(r: FixtureRecord): PassageDef {
     const def = passageFor(this.sc, r.fixture, r.xi, r.captainId, { freshness: r.freshness, training: r.training });
     // A match is replayed as it was played, whatever this server's own settings are today.
-    return { ...def, seed: r.seed ?? def.seed, durationSec: r.spellSec ?? def.durationSec };
+    // Matches saved before these were recorded were four-minute spells on a clock that ran at the speed of play.
+    const old = r.clockRate === undefined;
+    return {
+      ...def,
+      seed: r.seed ?? def.seed,
+      durationSec: r.spellSec ?? (old ? 240 : def.durationSec),
+      clockRate: r.clockRate ?? 1,
+      startClockSec: r.startClockSec ?? (old ? (r.fixture === 1 ? 3600 : 1800) : def.startClockSec),
+    };
   }
 
   /** How many moments recruitment may note in one match. */
@@ -1251,8 +1270,12 @@ export class Room {
       engine: ENGINE_VERSION,
       seed: this.def.seed,
       spellSec: this.def.durationSec,
+      clockRate: this.def.clockRate ?? 1,
+      startClockSec: this.def.startClockSec,
     };
     this.run++;
+    this.speed = 1;
+    this.lastBeatTick = -9999;
     this.ballot = null;
     this.instruction = this.planView(null);
     this.lastAdvanceMs = null;
@@ -1414,18 +1437,36 @@ export class Room {
     }
     this.carryMs += nowMs - this.lastAdvanceMs;
     this.lastAdvanceMs = nowMs;
-    let steps = Math.floor(this.carryMs / TICK_MS);
-    this.carryMs -= steps * TICK_MS;
+    let wallTicks = Math.floor(this.carryMs / TICK_MS);
+    this.carryMs -= wallTicks * TICK_MS;
     // If the process stalled, resume from now rather than fast-forwarding.
-    steps = Math.min(steps, MAX_CATCH_UP_TICKS);
+    wallTicks = Math.min(wallTicks, MAX_CATCH_UP_TICKS);
     let changed = false;
-    for (let i = 0; i < steps && this.match.phase === 'live'; i++) {
+    // Each moment of real time plays one tick of football, or several while nothing is happening.
+    let budget = 0;
+    for (let i = 0; this.match.phase === 'live'; i++) {
+      if (budget === 0) {
+        if (wallTicks-- <= 0) break;
+        const speed = this.pace();
+        if (speed !== this.speed) {
+          this.speed = speed;
+          this.emitFrame(); // tell the screens at once, so they keep time with us
+        }
+        budget = speed;
+        this.wallTick++;
+      }
+      budget--;
       const rec = this.record!;
       for (const e of step(this.def, this.match)) {
         const known = rec.incidents.length;
         this.noteIncident(rec, e);
+        if (e.type === 'shot' || e.type === 'goal' || e.type === 'shotEnd') this.lastBeatTick = e.tick;
         // The list of moments beside the TV has to keep up with the match.
-        if (rec.incidents.length !== known) changed = true;
+        if (rec.incidents.length !== known) {
+          changed = true;
+          // A duel worth a caption is worth a moment at normal speed; a header up front is not.
+          if (rec.incidents.at(-1)!.rank >= 3) this.lastBeatTick = e.tick;
+        }
         addEvent(rec.stats, e);
         if (e.type === 'goal') {
           const team = e.team === 'home' ? this.def.home : this.def.away;
@@ -1439,7 +1480,9 @@ export class Room {
           changed = true;
         }
       }
-      if (this.match.tick % FRAME_EVERY_TICKS === 0 || this.match.phase !== 'live') this.emitFrame();
+      // Something has just started: stop skipping in the middle of this moment.
+      if (budget > 0 && this.pace() === 1) budget = 0;
+      if ((budget === 0 && this.wallTick % FRAME_EVERY_TICKS === 0) || this.match.phase !== 'live') this.emitFrame();
       if (this.match.tick % CHECKPOINT_EVERY_TICKS === 0) this.listener?.dirty();
     }
     if ((this.match.phase as string) === 'finished') {
@@ -1454,7 +1497,8 @@ export class Room {
       rec.score = { ...this.match.score };
       rec.distances = this.match.players.slice(0, 11).map((p) => Math.round(p.dist));
       this.phase = 'review';
-      this.addLog('match', `The passage has ended ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
+      const fullTime = this.clockSec() >= 90 * 60;
+      this.addLog('match', `${fullTime ? 'Full time:' : 'The passage has ended'} ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
       this.listener?.dirty();
       changed = true;
     }
@@ -1464,7 +1508,7 @@ export class Room {
   /** Remember the moments a board would want to watch again, and say so on the pitch as they happen. */
   private noteIncident(rec: FixtureRecord, e: ReturnType<typeof step>[number]): void {
     const name = (i: number) => playerDef(this.def, i).name;
-    const clock = formatClock(this.def.startClockSec + e.tick / TICKS_PER_SECOND);
+    const clock = formatClock(matchClock(this.def, e.tick));
     const ourCb = (i: number) => i < 11 && this.sc.centreBacks.includes(rec.xi[i] ?? '');
     const upFront = (i: number) => i < 11 && this.def.home.players[i]?.line === 'fwd';
     const pending = rec.stats.pending;
@@ -1637,7 +1681,7 @@ export class Room {
   // ----------------------------------------------------------------- views
 
   clockSec(): number {
-    return this.def.startClockSec + this.match.tick / TICKS_PER_SECOND;
+    return matchClock(this.def, this.match.tick);
   }
 
   private stamp(): string {
@@ -1647,7 +1691,27 @@ export class Room {
   }
 
   frame(): MatchFrame {
-    return toFrame(this.def, this.match, this.run);
+    return { ...toFrame(this.def, this.match, this.run), speed: this.phase === 'matchday' && this.match.phase === 'live' ? this.speed : 1 };
+  }
+
+  /**
+   * How fast to show the football right now. Like a highlights programme, the match is shown at
+   * normal speed when something is on (the ball near either goal, a shot, a duel just captioned,
+   * a vote open, the first and last seconds) and skipped through quickly when it is not.
+   */
+  private pace(): number {
+    const m = this.match;
+    const total = this.def.durationSec * TICKS_PER_SECOND;
+    if (this.ballot || m.restart?.kind === 'kickoff') return 1;
+    if (m.tick < 4 * TICKS_PER_SECOND || total - m.tick < 12 * TICKS_PER_SECOND) return 1;
+    if (m.tick - this.lastBeatTick < 1.2 * TICKS_PER_SECOND) return 1;
+    if (m.ball.shot) return 1;
+    // Near a goal is only worth watching closely when the side attacking that goal has the ball.
+    const nearOurs = m.ball.x < DANGER_ZONE;
+    const nearTheirs = m.ball.x > PITCH_LENGTH - DANGER_ZONE;
+    if ((nearOurs && m.possession === 'away') || (nearTheirs && m.possession === 'home')) return 1;
+    // A side building from its own third is watchable but not urgent; midfield is skipped fastest.
+    return nearOurs || nearTheirs ? BUILD_UP_SPEED : FAST_FORWARD;
   }
 
   private emitFrame(): void {
@@ -1805,7 +1869,7 @@ export class Room {
       const after = change ? lost.filter((i) => i.tick > change.tick).length : 0;
       const plan = (b: string) => (b === 'long' ? 'going over their press' : b === 'short' ? 'playing through their press' : 'building up as we saw fit');
       const how = change
-        ? `${times(lost.length - after)} before the change at ${formatClock(def.startClockSec + change.tick / TICKS_PER_SECOND)} and ${times(after)} after it`
+        ? `${times(lost.length - after)} before the change at ${formatClock(matchClock(def, change.tick))} and ${times(after)} after it`
         : `${times(n)}, with us ${plan(this.match.teamBuildup.home)} throughout`;
       happened.push(`${def.away.name} won the ball in our half ${how}. ${shots === 0 ? 'None of their shots' : shots === 1 ? '1 of their shots' : `${shots} of their shots`} came within ten seconds of one.`);
     }

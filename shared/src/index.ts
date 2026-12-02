@@ -532,6 +532,8 @@ export interface MatchFrame {
   buildup: Buildup;
   /** Bit i set = home player i is already playing to `lineHeight`. */
   adopted: number;
+  /** How fast the football is being shown: 1 normally, more while nothing is happening. */
+  speed: number;
 }
 
 // --------------------------------------------------------------- protocol

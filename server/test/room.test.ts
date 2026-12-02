@@ -243,6 +243,41 @@ describe('from the decision to the match and back', () => {
     expect(room.club.cashK).toBe(5400);
   });
 
+  it('plays the last half hour in a few minutes: quick through quiet spells, normal speed when it matters', () => {
+    const { room, members, clock, pass } = play('keep');
+    pass('meeting.close');
+    room.handle(members[0]!.id, { type: 'kick_off' }, clock.now);
+    const speeds: number[] = [];
+    const clocks: number[] = [];
+    room.setListener({ roomChanged() {}, ping() {}, callout() {}, dirty() {}, matchChanged() {}, frame: (f) => (speeds.push(f.speed), clocks.push(f.clockSec)) });
+    expect(room.frame().clockSec).toBe(60 * 60);
+    // The opening seconds are shown as they are.
+    clock.run(3000);
+    expect(new Set(speeds)).toEqual(new Set([1]));
+    // While a vote is open nothing is skipped: people are deciding.
+    clock.run(20_000);
+    room.handle(members[0]!.id, { type: 'propose', actionId: 'build.long' }, clock.now);
+    speeds.length = 0;
+    clock.run(8000);
+    expect(new Set(speeds)).toEqual(new Set([1]));
+    room.handle(members[1]!.id, { type: 'vote', ballotId: room.ballot!.id, choice: 'no' }, clock.now);
+    // Then it runs to the final whistle in well under the ten minutes of football it contains.
+    speeds.length = 0;
+    let waited = 0;
+    while (room.phase === 'matchday' && waited < sc.passage.durationSec * 1000) {
+      clock.run(1000);
+      waited += 1000;
+    }
+    expect(room.phase).toBe('review');
+    expect(waited).toBeLessThan(sc.passage.durationSec * 1000 * 0.6);
+    expect(speeds.some((v) => v > 1)).toBe(true);
+    expect(speeds.some((v) => v === 1)).toBe(true);
+    expect(clocks.at(-1)).toBe(90 * 60);
+    expect(clocks).toEqual([...clocks].sort((a, b) => a - b));
+    expect(room.logText().some((l) => /Full time: MIL \d–\d CAS\./.test(l))).toBe(true);
+    expect(room.view(clock.now, members[0]!.id).review!.headline).toMatch(/^Millfield \d–\d Castleton Athletic$/);
+  });
+
   it('lapses an open vote when the server restarts', () => {
     const { room, members, clock } = setup(['Ana', 'Ben']);
     room.handle(members[0]!.id, { type: 'open_meeting' }, clock.now);
@@ -314,7 +349,7 @@ describe('the week: review, club day and the second match', () => {
     });
     room.handle(members[1]!.id, { type: 'play_clip', clipId: review.incidents[0]!.clipId }, clock.now);
     expect(room.view(clock.now, members[0]!.id).tv!.title).toContain(review.incidents[0]!.text);
-    clock.run(13_000);
+    clock.run(17_000);
     expect(frames.length).toBeGreaterThan(60);
     // The replay says what the live match said, at the same moments, so the duel can be found again.
     expect(captions.length).toBeGreaterThan(0);

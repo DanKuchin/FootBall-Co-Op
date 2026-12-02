@@ -305,13 +305,14 @@
   "passage": {
     "seed": 20270109,
     "startClockSec": 3600,
-    "durationSec": 240,
+    "durationSec": 600,
     "score": {
       "home": 1,
       "away": 1
     },
     "startingPossession": "away",
-    "startingOwner": "keeper"
+    "startingOwner": "keeper",
+    "clockRate": 3
   },
   "bid": {
     "from": "Harbour City",
@@ -483,14 +484,15 @@
     },
     "passage": {
       "seed": 20270112,
-      "startClockSec": 1800,
-      "durationSec": 240,
+      "startClockSec": 3600,
+      "durationSec": 600,
       "score": {
         "home": 0,
         "away": 0
       },
       "startingPossession": "home",
-      "startingOwner": "midfield"
+      "startingOwner": "midfield",
+      "clockRate": 3
     },
     "daySec": 240
   },

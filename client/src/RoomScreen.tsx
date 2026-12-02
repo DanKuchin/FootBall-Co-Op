@@ -228,7 +228,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             {room.phase === 'matchday' && board.phase === 'pre' && (
               <div className="pitch-overlay">
                 <p className="eyebrow">
-                  {formatClock(board.clockSec)} · a {Math.max(1, Math.round((match.endClockSec - match.startClockSec) / 60))}-minute spell
+                  {formatClock(board.clockSec)} · {match.endClockSec >= 90 * 60 ? `the last ${Math.max(1, Math.round((match.endClockSec - match.startClockSec) / 60))} minutes, to full time` : `a ${Math.max(1, Math.round((match.endClockSec - match.startClockSec) / 60))}-minute spell`}
                 </p>
                 <h2>
                   {match.home.name} {board.score[0]}–{board.score[1]} {match.away.name}
@@ -363,6 +363,11 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
             <span className={`live ${board.phase === 'live' ? 'on' : ''}`}>
               <i /> {board.phase === 'live' ? 'Live' : board.phase === 'pre' ? 'Standby' : 'Ended'}
             </span>
+            {board.phase === 'live' && board.speed > 1 && (
+              <span className="skipping" data-testid="skipping" title="Nothing is happening near either goal, so the match is being shown quickly">
+                ▶▶ quiet spell
+              </span>
+            )}
             <span className="key">
               <i className="k-line" style={{ borderLeftColor: match.home.kit.shirt }} /> our back line
             </span>

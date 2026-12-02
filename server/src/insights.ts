@@ -82,7 +82,7 @@ export function toStatic(def: PassageDef): MatchStatic {
     scenarioVersion: def.version,
     title: def.title,
     startClockSec: def.startClockSec,
-    endClockSec: def.startClockSec + def.durationSec,
+    endClockSec: def.startClockSec + def.durationSec * (def.clockRate ?? 1),
     home: team('home', def.home),
     away: team('away', def.away),
   };

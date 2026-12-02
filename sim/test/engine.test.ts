@@ -34,7 +34,7 @@ describe('headers, organisation and balls in behind', () => {
     buildPassage({
       id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi,
       xi: sc.xi.map((id: string) => (id === sc.captainId ? cb : id)),
-      captainId: cb === sc.captainId ? cb : sc.viceCaptainId, opponent: sc.opponent, passage: sc.passage,
+      captainId: cb === sc.captainId ? cb : sc.viceCaptainId, opponent: sc.opponent, passage: { ...sc.passage, durationSec: 240 },
     });
   const total = (cb: string, line: 'high' | 'deep', runs: number) => {
     const t = { won: 0, lost: 0, behind: 0, third: 0, xgFor: 0 };
@@ -119,7 +119,7 @@ describe('getting out against a side that presses', () => {
   const sc = JSON.parse(readFileSync(new URL('../../scenario/rescue/captain-decision.v1.json', import.meta.url), 'utf8'));
   const squad = [...sc.squad, sc.firm.player, sc.lead.player];
   const passage = (out: 'short' | 'long') =>
-    buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: { ...sc.club, buildup: out }, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: sc.passage });
+    buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: { ...sc.club, buildup: out }, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: { ...sc.passage, durationSec: 240 } });
   const total = (out: 'short' | 'long', runs: number) => {
     const t = { lostHigh: 0, pressShots: 0, backLong: 0, backShort: 0 };
     const d = passage(out);
@@ -171,7 +171,7 @@ describe('the goalkeeper', () => {
 
   it('is never tackled while he holds the ball in his own area', () => {
     // Found in a playtest: a forward took the ball off the keeper straight after a save and scored.
-    const d = buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: sc.passage });
+    const d = buildPassage({ id: sc.id, version: sc.version, title: sc.title, club: sc.club, squad, baseXi: sc.xi, xi: sc.xi, captainId: sc.captainId, opponent: sc.opponent, passage: { ...sc.passage, durationSec: 240 } });
     let saves = 0;
     for (let r = 0; r < 8; r++) {
       const run = { ...d, seed: 48151623 + r * 7919 };

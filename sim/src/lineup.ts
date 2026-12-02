@@ -13,6 +13,7 @@ export interface PassageSetup {
   seed: number;
   startClockSec: number;
   durationSec: number;
+  clockRate?: number;
   score: { home: number; away: number };
   startingPossession: TeamId;
   startingOwner?: 'midfield' | 'keeper';

@@ -8,6 +8,7 @@ export {
   createMatch,
   kickOff,
   lineOrganisation,
+  matchClock,
   playerDef,
   shapeTarget,
   step,

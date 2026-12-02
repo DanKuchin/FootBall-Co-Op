@@ -151,7 +151,8 @@ export class PitchScene extends Phaser.Scene {
 
     // Follow the server clock gently; jump only if we are far off (tab was asleep).
     const diff = frame.tick - this.tickEstimate;
-    if (Math.abs(diff) > 8 || frame.phase !== 'live') this.tickEstimate = frame.tick;
+    // While the match is being skipped through, ticks arrive several at a time.
+    if (Math.abs(diff) > 8 * (frame.speed || 1) || frame.phase !== 'live') this.tickEstimate = frame.tick;
     else this.tickEstimate += diff * 0.12;
 
     if (frame.lineHeight !== this.lastLineHeight || frame.buildup !== this.lastBuildup) {
@@ -272,10 +273,11 @@ export class PitchScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     const newest = this.frames[this.frames.length - 1];
     if (!newest) return;
-    if (newest.phase === 'live') this.tickEstimate += delta / TICK_MS;
+    const speed = newest.speed || 1;
+    if (newest.phase === 'live') this.tickEstimate += (delta / TICK_MS) * speed;
 
     // Pick the two frames around the render time.
-    const renderTick = newest.phase === 'live' ? Math.min(this.tickEstimate - RENDER_DELAY_TICKS, newest.tick) : newest.tick;
+    const renderTick = newest.phase === 'live' ? Math.min(this.tickEstimate - RENDER_DELAY_TICKS * speed, newest.tick) : newest.tick;
     let a = this.frames[0]!;
     let b = a;
     for (let i = this.frames.length - 1; i >= 0; i--) {

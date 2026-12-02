@@ -1187,6 +1187,11 @@ function assignPressers(def: PassageDef, s: MatchState, targets: Target[]): void
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
+/** What the match clock reads at a tick. */
+export function matchClock(def: PassageDef, tick: number): number {
+  return def.startClockSec + (tick / TICKS_PER_SECOND) * (def.clockRate ?? 1);
+}
+
 export function toFrame(def: PassageDef, s: MatchState, run: number): MatchFrame {
   const players: number[] = [];
   for (const p of s.players) players.push(r1(p.x), r1(p.y));
@@ -1196,7 +1201,8 @@ export function toFrame(def: PassageDef, s: MatchState, run: number): MatchFrame
     run,
     tick: s.tick,
     phase: s.phase,
-    clockSec: def.startClockSec + s.tick / TICKS_PER_SECOND,
+    clockSec: matchClock(def, s.tick),
+    speed: 1,
     score: [s.score.home, s.score.away],
     possession: s.possession,
     ball: [r1(s.ball.x), r1(s.ball.y), s.ball.mode === 'owned' ? s.ball.ownerIdx : -1, r1(ballHeight(s))],

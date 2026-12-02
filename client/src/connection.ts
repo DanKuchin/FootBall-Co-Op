@@ -26,6 +26,8 @@ export interface Scoreboard {
   score: [number, number];
   lineHeight: LineHeight;
   adoptedCount: number;
+  /** More than 1 while a quiet spell is being skipped through. */
+  speed: number;
 }
 
 export interface ConnState {
@@ -336,6 +338,7 @@ export class Connection {
       prev.score[0] !== frame.score[0] ||
       prev.score[1] !== frame.score[1] ||
       prev.lineHeight !== frame.lineHeight ||
+      prev.speed !== (frame.speed || 1) ||
       prev.adoptedCount !== adoptedCount
     ) {
       this.set({
@@ -346,6 +349,7 @@ export class Connection {
           score: frame.score,
           lineHeight: frame.lineHeight,
           adoptedCount,
+          speed: frame.speed || 1,
         },
       });
     }

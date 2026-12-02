@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { isLang, isRtl, type Lang } from '@fc/shared';
 import { en } from './en';
+import { ru } from './ru';
 
 export type { LobbyErrorKey, TrainingChoice } from './en';
 export { rich } from './rich';
@@ -17,7 +18,7 @@ export type Dict = typeof en;
  * and ru.ts beside en.ts (each `export const he: Dict = { ... }`) and put them
  * here in place of the two `en`s.
  */
-export const DICTS: Record<Lang, Dict> = { en, he: en, ru: en };
+export const DICTS: Record<Lang, Dict> = { en, he: en, ru };
 
 const LANG_KEY = 'fc.lang';
 

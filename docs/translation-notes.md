@@ -113,7 +113,9 @@ the screens and the server's text.
 
 - Money comes from `money(k, lang)` in `shared/`: `£5.2m`, `£5.2 מיליון`,
   `£5,2 млн`. Do not format sums by hand.
-- Scores and clock times are written with digits and stay left to right
-  inside a Hebrew line ("2–1", "46:15").
+- Clock times stay as they are inside a Hebrew line ("46:15"). A score or a
+  vote count ("2–1") is read from the right in Hebrew, as the Israeli sports
+  pages print it: the first number belongs to the side named first. The
+  scoreboard above the pitch is a picture and keeps the home side on the left.
 - Hebrew pages run right to left. The pitch does not mirror: the home side
   still attacks from left to right, and the Hebrew text says "משמאל לימין".

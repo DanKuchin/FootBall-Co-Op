@@ -88,7 +88,8 @@ describe('the Thursday demo', () => {
     expect(template.records[0].engine).toBe(ENGINE_VERSION);
     expect(typeof template.records[0].seed).toBe('number');
     // It carries its own length, so its clips play on a server set up for shorter (or longer) spells.
-    expect(template.records[0].spellSec).toBe(240);
+    expect(template.records[0].spellSec).toBe(600);
+    expect(template.records[0].clockRate).toBe(3);
   });
 
   it('gives a new board the clip, the fitness report, the promise and something for recruitment', () => {
@@ -105,7 +106,10 @@ describe('the Thursday demo', () => {
     // Two people, two departments each, without anyone having to choose.
     expect([sam.roles.length, jo.roles.length]).toEqual([2, 2]);
     let view = room.view(now, sam.id);
-    expect(view.review!.headline).toBe('Millfield 1–1 Castleton Athletic');
+    expect(view.review!.headline).toBe('Millfield 2–3 Castleton Athletic');
+    // The review tells how the goals came, and one of them came down Brennan's side.
+    expect(view.review!.happened.some((l) => /scored for Castleton Athletic from a ball played in behind\. Just before it: \w+ got in behind on Brennan's side\./.test(l))).toBe(true);
+    expect(view.standing.table.find((r) => r.us)).toMatchObject({ pts: 31 });
     expect(view.review!.incidents.some((i) => /got in behind on Brennan's side/.test(i.text))).toBe(true);
     expect(view.decisions.map((d) => `${d.label}: ${d.passed}`)).toEqual(expect.arrayContaining(['Promise Reyes a start: true']));
 
@@ -148,7 +152,7 @@ describe('the Thursday demo', () => {
       run(testWorld().sc.fixtureTwo.passage.durationSec * 1000 + 300);
       return room.view(now, sam.id).review!.informed;
     })();
-    expect(informed.join(' ')).toMatch(/Shown on the TV that day: 63:04: Easton got in behind on Brennan's side\./);
+    expect(informed.join(' ')).toMatch(/Shown on the TV that day: \d\d:\d\d: \w+ got in behind on Brennan's side\./);
   });
 });
 

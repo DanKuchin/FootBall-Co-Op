@@ -1407,9 +1407,12 @@ export class Room {
   /** The moments of a match most worth showing, best first. */
   private topIncidents(r: FixtureRecord): Incident[] {
     const best = [...r.incidents].sort((a, b) => b.rank - a.rank || a.tick - b.tick);
-    const top = best.slice(0, 4);
+    // The goals (a match now has a few), then the duels most worth arguing about: six in all.
+    const goals = best.filter((i) => i.rank >= 5).slice(0, 3);
+    const rest = best.filter((i) => i.rank < 5);
+    const top = [...goals, ...rest.slice(0, 6 - goals.length)];
     // Tuesday's vote was about their press: make sure one such moment can be watched again.
-    const press = best.find((i) => i.press);
+    const press = rest.find((i) => i.press);
     if (r.fixture === 1 && press && !top.includes(press)) top[top.length - 1] = press;
     return top;
   }

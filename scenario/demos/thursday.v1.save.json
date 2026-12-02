@@ -1,5 +1,5 @@
 {
- "saveVersion": 5,
+ "saveVersion": 6,
  "code": "DEMO",
  "scenarioId": "captain-decision",
  "scenarioVersion": 2,
@@ -7,6 +7,14 @@
  "members": [],
  "club": {
   "cashK": 4000,
+  "trust": 42,
+  "said": [
+   {
+    "delta": -8,
+    "text": "Millfield 2, Castleton Athletic 3. People pay to watch this, and they are counting the points."
+   }
+  ],
+  "rivalSeed": 990019,
   "roster": [
    "pryce",
    "adeyemi",
@@ -84,19 +92,20 @@
    "instructions": [],
    "incidents": [
     {
-     "tick": 64,
-     "clock": "60:03",
-     "text": "Brennan lost a header to Brandt.",
+     "tick": 419,
+     "clock": "61:02",
+     "text": "Castleton Athletic won the ball in our half.",
      "rank": 3,
      "duel": {
-      "who": 3,
-      "text": "Brennan loses the header",
+      "who": 18,
+      "text": "Moreau wins it high",
       "good": false
-     }
+     },
+     "press": true
     },
     {
-     "tick": 221,
-     "clock": "60:11",
+     "tick": 735,
+     "clock": "61:50",
      "text": "Lindqvist lost a header up front to Rowe.",
      "rank": 1,
      "duel": {
@@ -106,52 +115,8 @@
      }
     },
     {
-     "tick": 475,
-     "clock": "60:23",
-     "text": "Dacre won a header up front against Ibekwe.",
-     "rank": 1,
-     "duel": {
-      "who": 9,
-      "text": "Dacre wins it in the air",
-      "good": true
-     }
-    },
-    {
-     "tick": 669,
-     "clock": "60:33",
-     "text": "Hallam won a header against Brandt.",
-     "rank": 2,
-     "duel": {
-      "who": 2,
-      "text": "Hallam wins the header",
-      "good": true
-     }
-    },
-    {
-     "tick": 888,
-     "clock": "60:44",
-     "text": "Brennan won a header against Brandt.",
-     "rank": 2,
-     "duel": {
-      "who": 3,
-      "text": "Brennan wins the header",
-      "good": true
-     }
-    },
-    {
-     "tick": 952,
-     "clock": "60:47",
-     "text": "Brennan lost a header to Brandt.",
-     "rank": 3,
-     "duel": {
-      "who": 3,
-      "text": "Brennan loses the header",
-      "good": false
-     }
-    },
-    {
-     "tick": 1373,
-     "clock": "61:08",
+     "tick": 826,
+     "clock": "62:03",
      "text": "Lindqvist won a header up front against Rowe.",
      "rank": 1,
      "duel": {
@@ -161,19 +126,25 @@
      }
     },
     {
-     "tick": 1450,
-     "clock": "61:12",
-     "text": "Hallam won a header against Brandt.",
-     "rank": 2,
+     "tick": 836,
+     "clock": "62:05",
+     "text": "Lindqvist scored for Millfield.",
+     "rank": 5
+    },
+    {
+     "tick": 1082,
+     "clock": "62:42",
+     "text": "Brandt ran at Hallam with the ball and went past him.",
+     "rank": 4,
      "duel": {
       "who": 2,
-      "text": "Hallam wins the header",
-      "good": true
+      "text": "Brandt goes past Hallam",
+      "good": false
      }
     },
     {
-     "tick": 1850,
-     "clock": "61:32",
+     "tick": 1477,
+     "clock": "63:41",
      "text": "Dacre won a header up front against Ibekwe.",
      "rank": 1,
      "duel": {
@@ -183,75 +154,19 @@
      }
     },
     {
-     "tick": 2198,
-     "clock": "61:49",
-     "text": "Lindqvist lost a header up front to Rowe.",
-     "rank": 1,
-     "duel": {
-      "who": 10,
-      "text": "Lindqvist loses it in the air",
-      "good": false
-     }
-    },
-    {
-     "tick": 2331,
-     "clock": "61:56",
-     "text": "Adeyemi won the race to a ball in behind.",
-     "rank": 2,
-     "duel": {
-      "who": 1,
-      "text": "Adeyemi wins the race",
-      "good": true
-     }
-    },
-    {
-     "tick": 2592,
-     "clock": "62:09",
-     "text": "Brennan lost a header to Brandt.",
+     "tick": 1663,
+     "clock": "64:09",
+     "text": "Hallam lost a header to Brandt.",
      "rank": 3,
      "duel": {
-      "who": 3,
-      "text": "Brennan loses the header",
+      "who": 2,
+      "text": "Hallam loses the header",
       "good": false
      }
     },
     {
-     "tick": 2967,
-     "clock": "62:28",
-     "text": "Castleton Athletic won the ball in our half.",
-     "rank": 3,
-     "duel": {
-      "who": 16,
-      "text": "Castellan wins it high",
-      "good": false
-     },
-     "press": true
-    },
-    {
-     "tick": 3023,
-     "clock": "62:31",
-     "text": "Dacre lost a header up front to Ibekwe.",
-     "rank": 1,
-     "duel": {
-      "who": 9,
-      "text": "Dacre loses it in the air",
-      "good": false
-     }
-    },
-    {
-     "tick": 3489,
-     "clock": "62:54",
-     "text": "Dacre won a header up front against Halloran.",
-     "rank": 1,
-     "duel": {
-      "who": 9,
-      "text": "Dacre wins it in the air",
-      "good": true
-     }
-    },
-    {
-     "tick": 3683,
-     "clock": "63:04",
+     "tick": 1865,
+     "clock": "64:39",
      "text": "Easton got in behind on Brennan's side.",
      "rank": 4,
      "duel": {
@@ -261,9 +176,44 @@
      }
     },
     {
-     "tick": 3786,
-     "clock": "63:09",
-     "text": "Hallam won a header against Brandt.",
+     "tick": 1895,
+     "clock": "64:44",
+     "text": "Hallam lost a header to Brandt.",
+     "rank": 3,
+     "duel": {
+      "who": 2,
+      "text": "Hallam loses the header",
+      "good": false
+     }
+    },
+    {
+     "tick": 2043,
+     "clock": "65:06",
+     "text": "Brandt cut out Pryce's pass in our half.",
+     "rank": 3,
+     "duel": {
+      "who": 0,
+      "text": "Pryce loses it to Brandt",
+      "good": false
+     },
+     "press": true
+    },
+    {
+     "tick": 2088,
+     "clock": "65:13",
+     "text": "Brandt cut out Pryce's pass in our half.",
+     "rank": 3,
+     "duel": {
+      "who": 0,
+      "text": "Pryce loses it to Brandt",
+      "good": false
+     },
+     "press": true
+    },
+    {
+     "tick": 2529,
+     "clock": "66:19",
+     "text": "Hallam won a header against Sarr.",
      "rank": 2,
      "duel": {
       "who": 2,
@@ -272,19 +222,8 @@
      }
     },
     {
-     "tick": 4108,
-     "clock": "63:25",
-     "text": "Lindqvist lost a header up front to Rowe.",
-     "rank": 1,
-     "duel": {
-      "who": 10,
-      "text": "Lindqvist loses it in the air",
-      "good": false
-     }
-    },
-    {
-     "tick": 4237,
-     "clock": "63:31",
+     "tick": 2679,
+     "clock": "66:41",
      "text": "Lindqvist lost a header up front to Tanaka.",
      "rank": 1,
      "duel": {
@@ -294,8 +233,36 @@
      }
     },
     {
-     "tick": 4341,
-     "clock": "63:37",
+     "tick": 3316,
+     "clock": "68:17",
+     "text": "Brennan took the ball off Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "Brennan stops Brandt",
+      "good": true
+     }
+    },
+    {
+     "tick": 3654,
+     "clock": "69:08",
+     "text": "Sarr got in behind on Brennan's side.",
+     "rank": 4,
+     "duel": {
+      "who": 3,
+      "text": "Sarr gets in behind on Brennan's side",
+      "good": false
+     }
+    },
+    {
+     "tick": 3714,
+     "clock": "69:17",
+     "text": "Sarr scored for Castleton Athletic.",
+     "rank": 6
+    },
+    {
+     "tick": 4006,
+     "clock": "70:00",
      "text": "Dacre lost a header up front to Ibekwe.",
      "rank": 1,
      "duel": {
@@ -305,19 +272,20 @@
      }
     },
     {
-     "tick": 4442,
-     "clock": "63:42",
-     "text": "Dacre lost a header up front to Ibekwe.",
-     "rank": 1,
+     "tick": 4402,
+     "clock": "71:00",
+     "text": "Sarr took the ball off Hallam in our half.",
+     "rank": 3,
      "duel": {
-      "who": 9,
-      "text": "Dacre loses it in the air",
+      "who": 2,
+      "text": "Hallam loses it to Sarr",
       "good": false
-     }
+     },
+     "press": true
     },
     {
-     "tick": 4656,
-     "clock": "63:52",
+     "tick": 4490,
+     "clock": "71:13",
      "text": "Brennan lost a header to Brandt.",
      "rank": 3,
      "duel": {
@@ -325,32 +293,353 @@
       "text": "Brennan loses the header",
       "good": false
      }
+    },
+    {
+     "tick": 4563,
+     "clock": "71:24",
+     "text": "Dacre lost a header up front to Whitlock.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre loses it in the air",
+      "good": false
+     }
+    },
+    {
+     "tick": 4621,
+     "clock": "71:33",
+     "text": "Brandt took the ball off Marlow in our half.",
+     "rank": 3,
+     "duel": {
+      "who": 6,
+      "text": "Marlow loses it to Brandt",
+      "good": false
+     },
+     "press": true
+    },
+    {
+     "tick": 5064,
+     "clock": "72:39",
+     "text": "Brennan lost a header to Brandt.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "Brennan loses the header",
+      "good": false
+     }
+    },
+    {
+     "tick": 5597,
+     "clock": "73:59",
+     "text": "Lindqvist won a header up front against Rowe.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "Lindqvist wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 6239,
+     "clock": "75:35",
+     "text": "Lindqvist lost a header up front to Rowe.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "Lindqvist loses it in the air",
+      "good": false
+     }
+    },
+    {
+     "tick": 6430,
+     "clock": "76:04",
+     "text": "Dacre won a header up front against Ibekwe.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 6758,
+     "clock": "76:53",
+     "text": "Brandt scored for Castleton Athletic.",
+     "rank": 6
+    },
+    {
+     "tick": 7187,
+     "clock": "77:58",
+     "text": "Brennan won a header against Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "Brennan wins the header",
+      "good": true
+     }
+    },
+    {
+     "tick": 7553,
+     "clock": "78:52",
+     "text": "Dacre won a header up front against Halloran.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 7938,
+     "clock": "79:50",
+     "text": "Brennan took the ball off Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "Brennan stops Brandt",
+      "good": true
+     }
+    },
+    {
+     "tick": 8173,
+     "clock": "80:25",
+     "text": "Lindqvist won a header up front against Rowe.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "Lindqvist wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 8267,
+     "clock": "80:40",
+     "text": "Brennan won a header against Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "Brennan wins the header",
+      "good": true
+     }
+    },
+    {
+     "tick": 8563,
+     "clock": "81:24",
+     "text": "Dacre lost a header up front to Halloran.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre loses it in the air",
+      "good": false
+     }
+    },
+    {
+     "tick": 8671,
+     "clock": "81:40",
+     "text": "Sarr got in behind on Adeyemi's side.",
+     "rank": 4,
+     "duel": {
+      "who": 1,
+      "text": "Sarr gets in behind on Adeyemi's side",
+      "good": false
+     }
+    },
+    {
+     "tick": 9243,
+     "clock": "83:06",
+     "text": "Brennan took the ball off Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "Brennan stops Brandt",
+      "good": true
+     }
+    },
+    {
+     "tick": 9317,
+     "clock": "83:17",
+     "text": "Dacre lost a header up front to Moreau.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre loses it in the air",
+      "good": false
+     }
+    },
+    {
+     "tick": 9317,
+     "clock": "83:17",
+     "text": "Moreau cut out Vance's pass in our half.",
+     "rank": 3,
+     "duel": {
+      "who": 8,
+      "text": "Vance loses it to Moreau",
+      "good": false
+     },
+     "press": true
+    },
+    {
+     "tick": 9431,
+     "clock": "83:34",
+     "text": "Sarr got in behind on Hallam's side.",
+     "rank": 4,
+     "duel": {
+      "who": 2,
+      "text": "Sarr gets in behind on Hallam's side",
+      "good": false
+     }
+    },
+    {
+     "tick": 9474,
+     "clock": "83:41",
+     "text": "Brennan lost a header to Brandt.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "Brennan loses the header",
+      "good": false
+     }
+    },
+    {
+     "tick": 9659,
+     "clock": "84:08",
+     "text": "Easton took the ball off Brennan in our half.",
+     "rank": 3,
+     "duel": {
+      "who": 3,
+      "text": "Brennan loses it to Easton",
+      "good": false
+     },
+     "press": true
+    },
+    {
+     "tick": 9743,
+     "clock": "84:21",
+     "text": "Hallam won a header against Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "Hallam wins the header",
+      "good": true
+     }
+    },
+    {
+     "tick": 10359,
+     "clock": "85:53",
+     "text": "Dacre won a header up front against Ibekwe.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 10636,
+     "clock": "86:35",
+     "text": "Dacre won a header up front against Ibekwe.",
+     "rank": 1,
+     "duel": {
+      "who": 9,
+      "text": "Dacre wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 11175,
+     "clock": "87:56",
+     "text": "Lindqvist won a header up front against Tanaka.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "Lindqvist wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 11362,
+     "clock": "88:24",
+     "text": "Brennan won a header against Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 3,
+      "text": "Brennan wins the header",
+      "good": true
+     }
+    },
+    {
+     "tick": 11519,
+     "clock": "88:47",
+     "text": "Lindqvist won a header up front against Rowe.",
+     "rank": 1,
+     "duel": {
+      "who": 10,
+      "text": "Lindqvist wins it in the air",
+      "good": true
+     }
+    },
+    {
+     "tick": 11609,
+     "clock": "89:01",
+     "text": "Hallam won a header against Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "Hallam wins the header",
+      "good": true
+     }
+    },
+    {
+     "tick": 11691,
+     "clock": "89:13",
+     "text": "Sarr got in behind on Adeyemi's side.",
+     "rank": 4,
+     "duel": {
+      "who": 1,
+      "text": "Sarr gets in behind on Adeyemi's side",
+      "good": false
+     }
+    },
+    {
+     "tick": 11852,
+     "clock": "89:37",
+     "text": "Hallam won a header against Brandt.",
+     "rank": 2,
+     "duel": {
+      "who": 2,
+      "text": "Hallam wins the header",
+      "good": true
+     }
     }
    ],
    "stats": {
     "home": {
-     "passes": 53,
-     "crosses": 9,
-     "longBalls": 3,
+     "passes": 121,
+     "crosses": 14,
+     "longBalls": 6,
      "throughAttempts": 0,
      "throughCompleted": 0,
-     "thirdEntries": 10,
-     "boxEntries": 6,
-     "shots": 5,
+     "thirdEntries": 24,
+     "boxEntries": 9,
+     "shots": 9,
      "longShots": 0,
-     "xg": 0.5299297253742035,
-     "goals": 0,
-     "headersWon": 10,
-     "headersLost": 12,
-     "noGoal": 0.5702344409218143,
+     "xg": 0.7284541749671041,
+     "goals": 1,
+     "headersWon": 20,
+     "headersLost": 14,
+     "noGoal": 0.467359464867711,
      "shotValues": [
-      0.06893019605402458,
-      0.11779996186290895,
-      0.13517971807461193,
-      0.11122138574661194,
-      0.09679846363604608
+      0.1054804721097828,
+      0.07087673582292381,
+      0.07531366052605692,
+      0.06935965338502094,
+      0.09150179757676849,
+      0.06929796616692413,
+      0.10216352261217097,
+      0.07356330460643891,
+      0.07089706216101718
      ],
-     "highRegains": 1,
+     "highRegains": 7,
      "sources": {
       "behind": {
        "shots": 0,
@@ -361,111 +650,139 @@
        "xg": 0
       },
       "cross": {
-       "shots": 3,
-       "xg": 0.2979515436635455
+       "shots": 9,
+       "xg": 0.7284541749671041
       },
       "long": {
        "shots": 0,
        "xg": 0
       },
       "other": {
-       "shots": 2,
-       "xg": 0.231978181710658
+       "shots": 0,
+       "xg": 0
       }
      }
     },
     "away": {
-     "passes": 35,
-     "crosses": 3,
-     "longBalls": 11,
-     "throughAttempts": 5,
-     "throughCompleted": 1,
-     "thirdEntries": 6,
-     "boxEntries": 3,
-     "shots": 3,
-     "longShots": 0,
-     "xg": 0.3864511014843387,
-     "goals": 0,
-     "headersWon": 12,
-     "headersLost": 10,
-     "noGoal": 0.6600415857323813,
+     "passes": 98,
+     "crosses": 6,
+     "longBalls": 17,
+     "throughAttempts": 8,
+     "throughCompleted": 5,
+     "thirdEntries": 27,
+     "boxEntries": 8,
+     "shots": 11,
+     "longShots": 1,
+     "xg": 1.054023050514004,
+     "goals": 2,
+     "headersWon": 14,
+     "headersLost": 20,
+     "noGoal": 0.3185107505799735,
      "shotValues": [
-      0.11830862216856362,
-      0.09908264125639973,
-      0.16905983805937538
+      0.08015766368999971,
+      0.08088734987897801,
+      0.11978325728208472,
+      0.29997755806723386,
+      0.06467264790474476,
+      0.04099924415696467,
+      0.072337988283937,
+      0.06696069824587168,
+      0.1163749984299514,
+      0.05347209095763743,
+      0.05839955361660093
      ],
-     "highRegains": 1,
+     "highRegains": 7,
      "sources": {
       "behind": {
-       "shots": 0,
-       "xg": 0
+       "shots": 2,
+       "xg": 0.18445590518682947
       },
       "press": {
-       "shots": 0,
-       "xg": 0
+       "shots": 1,
+       "xg": 0.29997755806723386
       },
       "cross": {
-       "shots": 1,
-       "xg": 0.11830862216856362
+       "shots": 4,
+       "xg": 0.27365812736642414
       },
       "long": {
-       "shots": 0,
-       "xg": 0
+       "shots": 1,
+       "xg": 0.04099924415696467
       },
       "other": {
-       "shots": 2,
-       "xg": 0.2681424793157751
+       "shots": 3,
+       "xg": 0.25493221573655206
       }
      }
     },
     "headers": {
      "1": {
-      "won": 2,
+      "won": 1,
       "lost": 0
      },
      "2": {
-      "won": 3,
-      "lost": 0
+      "won": 4,
+      "lost": 2
      },
      "3": {
-      "won": 1,
-      "lost": 4
+      "won": 3,
+      "lost": 3
      },
      "4": {
+      "won": 1,
+      "lost": 1
+     },
+     "5": {
+      "won": 1,
+      "lost": 0
+     },
+     "8": {
       "won": 0,
       "lost": 1
      },
      "9": {
-      "won": 3,
-      "lost": 3
+      "won": 5,
+      "lost": 4
      },
      "10": {
-      "won": 1,
-      "lost": 4
+      "won": 5,
+      "lost": 3
      },
      "12": {
       "won": 1,
-      "lost": 0
+      "lost": 1
      },
      "13": {
-      "won": 3,
-      "lost": 1
+      "won": 2,
+      "lost": 4
      },
      "14": {
-      "won": 3,
-      "lost": 2
+      "won": 1,
+      "lost": 4
      },
      "15": {
-      "won": 0,
-      "lost": 1
+      "won": 1,
+      "lost": 2
      },
-     "19": {
+     "16": {
+      "won": 2,
+      "lost": 0
+     },
+     "17": {
       "won": 1,
       "lost": 0
      },
+     "18": {
+      "won": 1,
+      "lost": 0
+     },
+     "19": {
+      "won": 0,
+      "lost": 1
+     },
      "20": {
-      "won": 4,
-      "lost": 4
+      "won": 5,
+      "lost": 6
      },
      "21": {
       "won": 0,
@@ -474,77 +791,126 @@
     },
     "races": {
      "1": {
-      "passes": 2,
-      "lost": 0,
-      "won": 1,
+      "passes": 5,
+      "lost": 2,
+      "won": 0,
       "keeper": 0,
       "cutOut": 0,
-      "dead": 1,
+      "dead": 3,
       "chances": 0,
       "xg": 0
      },
      "2": {
-      "passes": 1,
-      "lost": 0,
-      "won": 0,
-      "keeper": 0,
-      "cutOut": 0,
-      "dead": 1,
-      "chances": 0,
-      "xg": 0
-     },
-     "3": {
       "passes": 1,
       "lost": 1,
       "won": 0,
       "keeper": 0,
       "cutOut": 0,
       "dead": 0,
-      "chances": 0,
-      "xg": 0
+      "chances": 1,
+      "xg": 0.05347209095763743
      },
-     "4": {
-      "passes": 1,
-      "lost": 0,
+     "3": {
+      "passes": 2,
+      "lost": 2,
       "won": 0,
       "keeper": 0,
       "cutOut": 0,
-      "dead": 1,
-      "chances": 0,
-      "xg": 0
+      "dead": 0,
+      "chances": 2,
+      "xg": 0.14555999778372278
      }
     },
     "pending": null,
     "lastBehind": {
      "home": -9999,
-     "away": 3683
+     "away": 11691
     },
     "lastHighRegain": {
-     "home": 312,
-     "away": 2967
+     "home": 6534,
+     "away": 9659
     }
    },
    "score": {
-    "home": 1,
-    "away": 1
+    "home": 2,
+    "away": 3
    },
    "distances": [
-    429,
-    1032,
-    837,
-    876,
-    1021,
-    1164,
-    1122,
-    1115,
-    1158,
-    1063,
-    1069
+    1042,
+    2881,
+    2251,
+    2493,
+    2878,
+    3057,
+    2928,
+    3013,
+    3097,
+    2804,
+    2835
    ],
    "finished": true,
    "engine": 4,
-   "seed": 31432039,
-   "spellSec": 240
+   "seed": 31439958,
+   "spellSec": 600,
+   "clockRate": 3,
+   "startClockSec": 3600,
+   "entryTicks": [
+    81,
+    596,
+    1358,
+    2384,
+    2558,
+    3026,
+    3217,
+    3382,
+    3915,
+    4810,
+    5225,
+    5493,
+    6191,
+    6325,
+    6964,
+    7305,
+    8049,
+    8378,
+    9882,
+    10483,
+    10979,
+    11402,
+    11789,
+    11978
+   ],
+   "goals": [
+    {
+     "tick": 836,
+     "text": "62:05 Lindqvist scored for Millfield with a header from a cross. We were playing through their press."
+    },
+    {
+     "tick": 3714,
+     "text": "69:17 Sarr scored for Castleton Athletic from a ball played in behind. Just before it: Sarr got in behind on Brennan's side. We were playing through their press."
+    },
+    {
+     "tick": 6758,
+     "text": "76:53 Brandt scored for Castleton Athletic from open play. We were playing through their press."
+    }
+   ],
+   "takeOns": {
+    "2": {
+     "beaten": 1,
+     "stopped": 0
+    },
+    "3": {
+     "beaten": 0,
+     "stopped": 3
+    }
+   },
+   "behindTicks": [
+    1865,
+    3654,
+    8671,
+    9431,
+    11691
+   ]
   }
  ],
  "freshness": {},
@@ -555,280 +921,280 @@
  "clipsShown": [],
  "match": {
   "version": 1,
-  "tick": 4800,
+  "tick": 12000,
   "phase": "finished",
-  "durationTicks": 4800,
-  "rng": 312341818,
+  "durationTicks": 12000,
+  "rng": 724472707,
   "score": {
-   "home": 1,
-   "away": 1
+   "home": 2,
+   "away": 3
   },
   "possession": "home",
   "players": [
    {
-    "x": 15.301269745737553,
-    "y": 30.401104316055203,
-    "vx": -3.488922502178528,
-    "vy": -0.09172923866496281,
+    "x": 15.99837355651257,
+    "y": 35.11393632865225,
+    "vx": 0.006900063280004253,
+    "vy": 1.7076173958682332,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 2831,
-    "dist": 429.07487178955876
+    "immuneUntilTick": 10282,
+    "dist": 1041.7007048963517
    },
    {
-    "x": 70.20442301368871,
-    "y": 2.7686273522525506,
-    "vx": 1.8625162601792602,
-    "vy": 0.5665966127399545,
+    "x": 66.38165113775226,
+    "y": 8.33589154975963,
+    "vx": 5.395193470288174,
+    "vy": 2.625240449589305,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4809,
-    "dist": 1032.1254566261264
+    "immuneUntilTick": 11896,
+    "dist": 2880.949357591989
    },
    {
-    "x": 55.888395297238475,
-    "y": 21.58195590569496,
-    "vx": -4.879280043361624,
-    "vy": -0.08382278003611945,
+    "x": 53.92454312619866,
+    "y": 27.041791315921483,
+    "vx": 4.509771296000278,
+    "vy": 1.864500699321933,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3802,
-    "dist": 837.4209825621244
+    "immuneUntilTick": 9759,
+    "dist": 2251.3770086778986
    },
    {
-    "x": 55.61054901190223,
-    "y": 37.838989715736275,
-    "vx": -5.560764656987424,
-    "vy": -0.2506066561314654,
+    "x": 52.77093872705645,
+    "y": 41.32031227087402,
+    "vx": 5.464392833244086,
+    "vy": 1.8215408213901456,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4669,
-    "dist": 875.6942075110454
+    "immuneUntilTick": 11378,
+    "dist": 2493.221627962585
    },
    {
-    "x": 67.4149088673966,
-    "y": 55.26150339637694,
-    "vx": -5.660866665288526,
-    "vy": -0.2785402376796716,
+    "x": 64.25452940727547,
+    "y": 61.04288027669554,
+    "vx": 5.738281371096564,
+    "vy": 2.0096086450167703,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3131,
-    "dist": 1021.2370371837231
+    "immuneUntilTick": 10883,
+    "dist": 2877.6534948559424
    },
    {
-    "x": 82.59051740418009,
-    "y": 2.226500953277252,
-    "vx": -1.430865886175591,
-    "vy": -3.2237294724453953,
+    "x": 78.83621388902665,
+    "y": 6.719816011892705,
+    "vx": 5.834901921948937,
+    "vy": 1.974720122254443,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4775,
-    "dist": 1164.3419875628324
+    "immuneUntilTick": 11479,
+    "dist": 3057.190188002688
    },
    {
-    "x": 74.41835168637466,
-    "y": 21.07551732758828,
-    "vx": -5.6728184942944635,
-    "vy": -0.28553516559384057,
+    "x": 71.48771435790636,
+    "y": 24.74931073284044,
+    "vx": 5.2513148473601285,
+    "vy": 2.164738407728532,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4145,
-    "dist": 1122.4269871979188
+    "immuneUntilTick": 11091,
+    "dist": 2928.010255997686
    },
    {
-    "x": 74.69079927763983,
-    "y": 37.61475006048139,
-    "vx": -5.531432984925357,
-    "vy": -0.20074899215223033,
+    "x": 70.6849632067947,
+    "y": 43.473077071784445,
+    "vx": 5.590220985786439,
+    "vy": 1.6896832040571694,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4378,
-    "dist": 1115.248802935045
+    "immuneUntilTick": 11047,
+    "dist": 3012.6264336169074
    },
    {
-    "x": 81.54599117613414,
-    "y": 57.542689823291695,
-    "vx": -5.96495035011328,
-    "vy": -0.16400910894555426,
+    "x": 79.41489793444877,
+    "y": 61.36350944765631,
+    "vx": 6.750297526708881,
+    "vy": 0.8206602834961488,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4282,
-    "dist": 1157.5865706682048
+    "immuneUntilTick": 10591,
+    "dist": 3096.8845263541093
    },
    {
-    "x": 87.34562314827487,
-    "y": 22.70803863756187,
-    "vx": -1.33867888118467,
-    "vy": -0.5200006034043305,
+    "x": 82.58708272132066,
+    "y": 27.027531801578068,
+    "vx": 5.4739426096500345,
+    "vy": 2.646195817821837,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4455,
-    "dist": 1062.6540817277219
+    "immuneUntilTick": 11929,
+    "dist": 2803.5827321826864
    },
    {
-    "x": 86.4900486674719,
-    "y": 35.5284671481069,
-    "vx": -1.0897742143808316,
-    "vy": -0.10630503161618066,
+    "x": 83.97562171816716,
+    "y": 41.39828119393799,
+    "vx": 5.287403479421506,
+    "vy": 2.836082587972597,
     "lineHeight": "high",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4695,
-    "dist": 1068.606150237973
+    "immuneUntilTick": 11990,
+    "dist": 2835.248817464501
    },
    {
-    "x": 102.49999999996763,
-    "y": 30.40911377091013,
-    "vx": 0,
-    "vy": 0,
+    "x": 102.4999972659179,
+    "y": 36.26753650600555,
+    "vx": 0.00001273427903937718,
+    "vy": 3.676956865342124,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 4580,
-    "dist": 355.48017324550887
+    "immuneUntilTick": 11571,
+    "dist": 976.2736718186574
    },
    {
-    "x": 85.11684956509583,
-    "y": 43.14797782839177,
-    "vx": -3.2557901128190716,
-    "vy": -1.0355266385914077,
+    "x": 85.78443584318043,
+    "y": 57.00672655366849,
+    "vx": -2.8661674022410546,
+    "vy": 2.3634657221488995,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 0,
-    "dist": 1018.3360889260827
+    "immuneUntilTick": 2703,
+    "dist": 2501.6402770575237
    },
    {
-    "x": 87.37891564199927,
-    "y": 29.15133563142875,
-    "vx": -3.084491541405295,
-    "vy": -1.5050027974549782,
+    "x": 83.08537259936232,
+    "y": 40.771837234548805,
+    "vx": 3.4558360030353636,
+    "vy": 4.406494924554501,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 2214,
-    "dist": 948.2508955600367
+    "immuneUntilTick": 11831,
+    "dist": 2394.751029926826
    },
    {
-    "x": 86.55524609880419,
-    "y": 14.909537703939991,
-    "vx": -3.661046330694862,
-    "vy": -1.135920985199797,
+    "x": 88.18429572647541,
+    "y": 31.278893358579182,
+    "vx": 0.24696377528833582,
+    "vy": 5.551205741108441,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3047,
-    "dist": 939.3102584731297
+    "immuneUntilTick": 10372,
+    "dist": 2387.7259152043375
    },
    {
-    "x": 84.08964866655722,
-    "y": 3.348690912942617,
-    "vx": 2.4929794771058615,
-    "vy": -4.700315413503968,
+    "x": 86.36438803582497,
+    "y": 16.093846015881255,
+    "vx": -0.4479748458089072,
+    "vy": 3.1685065234008722,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 0,
-    "dist": 1020.0216978148078
+    "immuneUntilTick": 9363,
+    "dist": 2515.4713911202102
    },
    {
-    "x": 73.75134494623414,
-    "y": 33.836245280776694,
-    "vx": -3.2573485870016627,
-    "vy": -1.4602128630818763,
+    "x": 66.32837121863423,
+    "y": 43.46926059444193,
+    "vx": 2.4430845776363346,
+    "vy": 2.196033411976123,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3723,
-    "dist": 995.3552059736401
+    "immuneUntilTick": 9696,
+    "dist": 2512.9089148895955
    },
    {
-    "x": 75.30101947635124,
-    "y": 23.524765242621186,
-    "vx": -3.9087593817267967,
-    "vy": -4.010187039997356,
+    "x": 73.06274814861997,
+    "y": 30.72002262226227,
+    "vx": 0.9415267229562655,
+    "vy": 3.0059985745105124,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3079,
-    "dist": 938.1298989563654
+    "immuneUntilTick": 10396,
+    "dist": 2503.420303082068
    },
    {
-    "x": 79.00354823171232,
-    "y": 8.780074502068695,
-    "vx": -2.378090214318713,
-    "vy": 0.06831151042034811,
+    "x": 65.02352250757197,
+    "y": 18.659997479518292,
+    "vx": 2.660375725143255,
+    "vy": 2.002823257571296,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 1503,
-    "dist": 1045.8280424353736
+    "immuneUntilTick": 11647,
+    "dist": 2568.6585659008297
    },
    {
-    "x": 60.51231140852525,
-    "y": 44.69445277906613,
-    "vx": -0.7188023071143579,
-    "vy": -3.573422483178707,
+    "x": 56.02819574416134,
+    "y": 52.32989618549483,
+    "vx": 2.4537157990763,
+    "vy": 2.695422745575052,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3760,
-    "dist": 1006.0963577476846
+    "immuneUntilTick": 10866,
+    "dist": 2550.347996744051
    },
    {
-    "x": 61.046633249707426,
-    "y": 23.881974700374705,
-    "vx": -1.9630919603044088,
-    "vy": -2.909702726291501,
+    "x": 55.53539027731065,
+    "y": 32.53263816960928,
+    "vx": 2.567549055420501,
+    "vy": 2.393280561908546,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 3576,
-    "dist": 967.5419810874238
+    "immuneUntilTick": 11865,
+    "dist": 2495.9404147349865
    },
    {
-    "x": 65.50754751739055,
-    "y": 9.82431758274254,
-    "vx": 3.904189217507387,
-    "vy": -4.0931504126618385,
+    "x": 59.0550042913001,
+    "y": 14.31251840164419,
+    "vx": 2.0575680633202227,
+    "vy": 3.063088909059721,
     "lineHeight": "mid",
     "pendingLineHeight": null,
     "adoptAtTick": 0,
-    "immuneUntilTick": 1600,
-    "dist": 1046.5741835291885
+    "immuneUntilTick": 11703,
+    "dist": 2699.81342514275
    }
   ],
   "ball": {
-   "x": 70.7784493283809,
-   "y": 2.943252064252052,
-   "vx": 0,
-   "vy": 0,
-   "mode": "owned",
-   "ownerIdx": 1,
-   "lastTouchIdx": 1,
-   "targetIdx": -1,
-   "destX": 69.98309842491233,
-   "destY": 2.7021221765264163,
-   "startTick": 4783,
-   "arriveTick": 4799,
+   "x": 82.2364844580404,
+   "y": 46.6370511949385,
+   "vx": -1.1922431090089793,
+   "vy": 19.469932644522967,
+   "mode": "flight",
+   "ownerIdx": -1,
+   "lastTouchIdx": 10,
+   "targetIdx": 8,
+   "destX": 80.76099965514737,
+   "destY": 61.52716034087283,
+   "startTick": 11994,
+   "arriveTick": 12016,
    "lofted": false,
    "through": false,
    "cross": false,
    "markerIdx": -1,
    "aerialDone": false,
    "shot": null,
-   "noTouchIdx": -1,
-   "noTouchUntilTick": 4807
+   "noTouchIdx": 10,
+   "noTouchUntilTick": 12018
   },
   "teamLine": {
    "home": "high",
@@ -840,12 +1206,12 @@
   },
   "pressers": [
    -1,
-   21
+   13
   ],
-  "decisionAtTick": 4842,
+  "decisionAtTick": 11994,
   "restart": null,
   "zoneLevel": 1,
-  "reactFromTick": 3657,
+  "reactFromTick": 11664,
   "appliedInstructionIds": []
  },
  "run": 2,
@@ -925,45 +1291,27 @@
     }
    ],
    "when": "00:00"
-  },
-  {
-   "stage": "meeting",
-   "actionId": "meeting.close",
-   "label": "End the meeting and go to the match",
-   "passed": true,
-   "voided": false,
-   "proposer": "Chair",
-   "votes": [
-    {
-     "name": "Chair",
-     "choice": "yes"
-    },
-    {
-     "name": "Deputy",
-     "choice": "yes"
-    }
-   ],
-   "when": "00:15"
   }
  ],
  "lastBallot": {
-  "id": "DEMO-1-4",
+  "sway": [],
+  "id": "DEMO-1-3",
   "actionId": "meeting.close",
-  "label": "End the meeting and go to the match",
-  "terms": "Any offer still open is left behind. The eleven is set from the decisions made so far.",
-  "proposerId": "66L8JTrt",
+  "label": "Call the deadline now",
+  "terms": "Stop the clock. Harbour City's offer and the Maddox deal lapse unless already accepted. Sankt Aurel then give their answer on Varga.",
+  "proposerId": "zwZaNq44",
   "eligible": [
-   "66L8JTrt",
-   "FsrhYyXo"
+   "zwZaNq44",
+   "1bOovnqF"
   ],
   "threshold": 2,
   "votes": {
-   "66L8JTrt": "yes",
-   "FsrhYyXo": "yes"
+   "zwZaNq44": "yes",
+   "1bOovnqF": "yes"
   },
   "status": "passed",
-  "openedAtMs": 1015200,
-  "expiresAtMs": 1060200,
+  "openedAtMs": 1000000,
+  "expiresAtMs": 1045000,
   "openedClockSec": 3600,
   "reason": "threshold"
  },
@@ -1044,34 +1392,52 @@
   {
    "seq": 13,
    "stamp": "00:15",
-   "kind": "vote",
-   "text": "Chair proposed: End the meeting and go to the match."
+   "kind": "room",
+   "text": "Everyone is ready: go to the match."
   },
   {
    "seq": 14,
-   "stamp": "00:15",
-   "kind": "tactic",
-   "text": "Approved 2–0: End the meeting and go to the match."
-  },
-  {
-   "seq": 15,
    "stamp": "60:00",
    "kind": "match",
    "text": "The eleven is unchanged."
   },
   {
-   "seq": 16,
+   "seq": 15,
    "stamp": "60:00",
    "kind": "match",
    "text": "Chair started the match."
   },
   {
+   "seq": 16,
+   "stamp": "62:05",
+   "kind": "goal",
+   "text": "Goal for Millfield: Lindqvist. MIL 2–1 CAS."
+  },
+  {
    "seq": 17,
-   "stamp": "64:00",
+   "stamp": "69:17",
+   "kind": "goal",
+   "text": "Goal for Castleton Athletic: Sarr. MIL 2–2 CAS."
+  },
+  {
+   "seq": 18,
+   "stamp": "76:53",
+   "kind": "goal",
+   "text": "Goal for Castleton Athletic: Brandt. MIL 2–3 CAS."
+  },
+  {
+   "seq": 19,
+   "stamp": "90:00",
    "kind": "match",
-   "text": "The passage has ended MIL 1–1 CAS."
+   "text": "Full time: MIL 2–3 CAS."
+  },
+  {
+   "seq": 20,
+   "stamp": "90:00",
+   "kind": "room",
+   "text": "Dot Akers, supporters' trust: \"Millfield 2, Castleton Athletic 3. People pay to watch this, and they are counting the points.\""
   }
  ],
- "logSeq": 17,
- "ballotSeq": 4
+ "logSeq": 20,
+ "ballotSeq": 3
 }

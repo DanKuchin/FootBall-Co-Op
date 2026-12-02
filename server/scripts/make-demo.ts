@@ -40,7 +40,7 @@ function play(seed: number) {
   pass('promise.make');
   pass('meeting.close');
   run(sc.lead.newsDelaySec * 1000 + 200);
-  pass('meeting.close');
+  for (const m of members) room.handle(m.id, { type: 'ready', ready: true }, now);
   room.handle(members[0]!.id, { type: 'kick_off' }, now);
   run(sc.passage.durationSec * 1000 + 200);
   const review = room.view(now, members[0]!.id).review!;
@@ -52,7 +52,8 @@ for (let i = 0; i < 80; i++) {
   const { room, review } = play(seed);
   const side = review.incidents.find((x) => new RegExp(`got in behind on ${partner}'s side`).test(x.text));
   const [us, them] = review.headline.match(/(\d+)–(\d+)/)!.slice(1).map(Number) as [number, number];
-  if (!side || Math.abs(us - them) > 1) continue;
+  // A Tuesday worth arguing about: both sides scored after the hour, it finished level or by one, and the clip exists.
+  if (!side || Math.abs(us - them) > 1 || us < 2 || them < 2) continue;
   const save = room.toSave();
   if (save.records[0]!.engine !== ENGINE_VERSION) throw new Error('engine mismatch');
   save.members = [];

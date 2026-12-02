@@ -46,6 +46,7 @@ import {
   type VoiceView,
 } from '@fc/shared';
 import { planPath, stepAlong, type Spot } from './boardroom';
+import { banner, react, standingView, sway, type TrustEvent } from './standing';
 import {
   ENGINE_VERSION,
   matchClock,
@@ -202,7 +203,7 @@ interface Decision {
 
 /** Everything needed to bring a room back after the server restarts. */
 export interface RoomSave {
-  saveVersion: 5;
+  saveVersion: 6;
   code: string;
   scenarioId: string;
   scenarioVersion: number;
@@ -869,6 +870,7 @@ export class Room {
         ? `${kid.name} went to ${from} to play. He thanked the board for telling him straight.`
         : `${kid.name} stays as cover. He still does not know where he stands.`;
     }
+    this.supporters(loaned ? 'loaned' : 'stayed');
     this.phase = 'done';
     this.addLog('room', c.playerLastWord);
     this.addLog('room', 'The week is over and saved.');
@@ -1068,6 +1070,7 @@ export class Room {
       nowMs,
       durationMs: this.phase === 'matchday' ? BALLOT_DURATION_MS : MEETING_BALLOT_DURATION_MS,
       clockSec: this.clockSec(),
+      sway: sway(actionId),
     });
     this.addLog('vote', `${member.name} proposed: ${wording.label}.`);
     this.settleBallot(nowMs);
@@ -1149,6 +1152,12 @@ export class Room {
       const result = commit(this.club, this.sc, b.actionId);
       if (result.ok) {
         this.addLog('tactic', `Approved ${yes}–${no}: ${b.label}.`);
+        if (b.actionId === 'bid.accept') {
+          const cap = playerById(this.sc, this.sc.captainId);
+          this.addLog('room', `${cap.name}, on his way out: "Eleven years. Tell the lads I will be in the away end on Saturday."`);
+          this.supporters('sold');
+        } else if (b.actionId === 'firm.sign') this.supporters('firm');
+        else if (b.actionId === 'lead.sign') this.supporters('lead');
         this.afterClubEvents(settleClock(this.club), nowMs);
       } else {
         decision.voided = true;
@@ -1194,6 +1203,7 @@ export class Room {
             : `${sc.lead.from} have decided to keep ${sc.lead.player.name}.`,
         );
       } else if (e === 'closed') {
+        if (this.club.bid === 'accepted' && this.club.firm !== 'signed' && this.club.lead !== 'signed') this.supporters('nobody');
         this.enterMatchday();
       }
     }
@@ -1233,6 +1243,7 @@ export class Room {
         ? `${kid.name} was told he starts. He thanked the board and asked who he is marking.`
         : `${kid.name} was left out after being promised this match. He said nothing in front of the group, then asked the academy coach whether he should believe the next thing he is told.`;
       this.addLog('room', `Promise ${kept ? 'kept' : 'broken'}. ${this.club.promiseResponse}`);
+      this.supporters(kept ? 'kept' : 'broken');
     }
     this.fixture = 2;
     this.tv = null;
@@ -1499,6 +1510,8 @@ export class Room {
       this.phase = 'review';
       const fullTime = this.clockSec() >= 90 * 60;
       this.addLog('match', `${fullTime ? 'Full time:' : 'The passage has ended'} ${this.def.home.shortName} ${this.match.score.home}–${this.match.score.away} ${this.def.away.shortName}.`);
+      const scoreline = `${this.def.home.name} ${rec.score.home}, ${this.def.away.name} ${rec.score.away}`;
+      this.supporters(rec.score.home > rec.score.away ? 'won' : rec.score.home < rec.score.away ? 'lost' : 'drew', scoreline);
       this.listener?.dirty();
       changed = true;
     }
@@ -1719,7 +1732,18 @@ export class Room {
   }
 
   matchStatic(): MatchStatic {
-    return toStatic(this.def);
+    return { ...toStatic(this.def), banner: banner(this.sc, this.club) };
+  }
+
+  /** Our results so far this week, for the table. */
+  private results(): string[] {
+    return this.records.filter((r) => r?.finished).map((r) => (r.score.home > r.score.away ? 'W' : r.score.home < r.score.away ? 'L' : 'D'));
+  }
+
+  /** The supporters' trust says something, and it goes in the minutes in their words. */
+  private supporters(ev: TrustEvent, detail = ''): void {
+    const r = react(this.club, this.sc, ev, detail);
+    this.addLog('room', `${this.sc.standing.supporters}, supporters' trust: "${r.text}"`);
   }
 
   /** What the TV should show a browser that has just connected. */
@@ -1912,7 +1936,7 @@ export class Room {
       let reason = this.whyNot(actionId);
       if (!reason && this.ballot) reason = 'One vote at a time.';
       if (!reason && this.connectedCount() < MIN_VOTERS) reason = 'A vote needs at least two board members online.';
-      return { actionId, label: w.label, terms: w.terms, available: !reason, reason };
+      return { actionId, label: w.label, terms: w.terms, available: !reason, reason, sway: sway(actionId) };
     });
     const cardById = (id: string) => [...this.mondayEvidence, ...this.dayEvidence, ...this.world.evidence].find((e) => e.id === id);
     return {
@@ -1939,6 +1963,7 @@ export class Room {
         return card ? [{ card, sharedById: s.byId }] : [];
       }),
       visiting: me ? this.visiting(me) : [],
+      standing: standingView(this.sc, this.club, this.results(), this.phase === 'done'),
       voice: this.voice(nowMs),
       replays:
         last && (day || monday)

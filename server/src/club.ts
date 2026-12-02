@@ -39,6 +39,11 @@ export interface ClubState {
   /** The meeting is over. */
   closed: boolean;
   ledger: Array<{ label: string; amountK: number }>;
+  /** How far the supporters are behind the board, 0 to 100, and the last things their trust said. */
+  trust: number;
+  said: Array<{ delta: number; text: string }>;
+  /** Decides the other clubs' results this week. */
+  rivalSeed: number;
 }
 
 export type ClubEvent = 'deadline' | 'leadNews' | 'closed';
@@ -48,6 +53,9 @@ export function newClub(sc: RescueScenario, roll: number): ClubState {
   const leadNewsAtMs = deadlineAtMs + sc.lead.newsDelaySec * 1000;
   return {
     cashK: sc.club.cashK,
+    trust: sc.standing.trust,
+    said: [],
+    rivalSeed: Math.floor(roll * 1_000_003) + 17,
     roster: sc.squad.map((p) => p.id),
     bid: 'open',
     firm: 'open',

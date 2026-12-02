@@ -35,6 +35,17 @@ export interface RescueScenario {
   promise: { playerId: string };
   /** The loan offer for the academy centre-back that arrives after the second match. Additive: older saves default it. */
   loan: { from: string; feeK: number; until: string; pitch: string; /** What they pay if their scout did not see him play on Saturday. */ unseenFeeK?: number };
+  /** What the board answers to: the supporters, the bank and the foot of the table. */
+  standing: {
+    trust: number;
+    bankTargetK: number;
+    supporters: string;
+    banker: string;
+    /** The league position of the first club listed, and the first position that goes down. */
+    topPosition: number;
+    dropFrom: number;
+    table: Array<{ name: string; pts: number }>;
+  };
   /** Everyone who can play centre-back, for the selection between fixtures. */
   centreBacks: string[];
   /** The second match of the week and the club day before it. */

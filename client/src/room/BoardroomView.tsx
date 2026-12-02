@@ -2,7 +2,7 @@ import { Suspense, lazy, useState } from 'react';
 import { BOARDROOM, money, type EvidenceCard, type RoleId, type RoomView, type StationId } from '@fc/shared';
 import { connection, type ConnState } from '../connection';
 import { Deal, OwnView, hasSeenHandover } from '../MeetingView';
-import { BallotPaper, Eleven, Minutes, ROLE_SHORT, Report, Seats, mmss } from '../parts';
+import { BallotPaper, Eleven, Minutes, ROLE_SHORT, Report, Seats, Standing, Sway, mmss } from '../parts';
 import { BoardroomCanvas, walkTo } from './BoardroomCanvas';
 import { VoiceBar, useVoice } from './VoiceBar';
 
@@ -65,6 +65,7 @@ export function BoardroomView({ state }: { state: ConnState }) {
           >
             {p.label}
           </button>
+          <Sway sway={p.sway} />
           {!p.available && <p className="muted small">{p.reason}</p>}
         </div>
       ))}
@@ -279,6 +280,7 @@ export function BoardroomView({ state }: { state: ConnState }) {
 
         <aside className="side">
           <Seats members={room.members} youId={you.memberId} ballot={room.ballot} where />
+          <Standing standing={room.standing} compact />
           {day && room.preferences && <OwnView prefs={room.preferences} online={online} />}
           {room.ballot && <BallotPaper ballot={room.ballot} members={room.members} />}
           {!room.ballot && room.lastBallot && <BallotPaper ballot={room.lastBallot} members={room.members} />}

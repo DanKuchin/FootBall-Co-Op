@@ -7,7 +7,7 @@ import { VoiceBar } from './room/VoiceBar';
 import { sessionReport } from './report';
 import { voice } from './voice';
 import { LineDiagram } from './PixelAvatar';
-import { BallotPaper, Eleven, Minutes, Seats, VoteBar, castVote } from './parts';
+import { BallotPaper, Eleven, Minutes, Seats, VoteBar, castVote , Standing } from './parts';
 import { seatColor } from './seats';
 
 const PitchView = lazy(() => import('./pitch/PitchView'));
@@ -150,6 +150,20 @@ export function RoomScreen({ state }: { state: ConnState }) {
       {room.phase === 'done' && (
         <div className="week-done" data-testid="week">
           <section className="paper">
+            {room.standing.verdict && (
+              <div className="verdict" data-testid="verdict">
+                <p className="paper-kicker">The verdict</p>
+                <h3>{room.standing.verdict.headline}</h3>
+                <ul className="judges">
+                  {room.standing.verdict.judges.map((j) => (
+                    <li key={j.who} className={j.ok ? 'ok' : 'bad'}>
+                      <b>{j.who}</b>
+                      <span>{j.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <p className="paper-kicker">The week, as the minutes have it</p>
             <h3>
               {room.meta.results.join(' · ')}
@@ -159,14 +173,6 @@ export function RoomScreen({ state }: { state: ConnState }) {
                 <li key={line}>{line}</li>
               ))}
             </ol>
-            <p className="paper-kicker">How the session went</p>
-            <ul className="week-lines" data-testid="usage">
-              {room.meta.usage.map((u) => (
-                <li key={u.name}>
-                  {u.name} spent {u.waitedSec} s waiting on someone else, and opened {u.lookedOwn} of their own reports and {u.lookedOthers} of another department's.
-                </li>
-              ))}
-            </ul>
             <p className="paper-note">
               Saved. Come back to room {room.code} with the same browser and it will be here. Run {room.code} · {room.meta.scenario} v
               {room.meta.scenarioVersion} · save format {room.meta.saveVersion} · engine {room.meta.engine}.
@@ -174,6 +180,7 @@ export function RoomScreen({ state }: { state: ConnState }) {
           </section>
           <aside className="side">
             <Seats members={room.members} youId={you.memberId} ballot={null} />
+            <Standing standing={room.standing} compact />
             <Minutes log={room.log} />
           </aside>
         </div>
@@ -387,6 +394,7 @@ function MatchView({ state, voteBar }: { state: ConnState; voteBar: React.ReactN
       <aside className="side">
         <Seats members={room.members} youId={you.memberId} ballot={room.ballot} />
         <VoiceBar room={room} youId={you.memberId} bell={false} />
+        {review && <Standing standing={room.standing} compact />}
 
         <section className="panel">
           <h3 className="plate">{room.instruction.title}</h3>

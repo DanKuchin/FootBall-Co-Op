@@ -8,11 +8,12 @@ import type { RoomSave } from './room';
 //      version each fixture was played under
 //   4  adds how each side gets the ball out from the back (Tuesday's live decision)
 //   5  adds what each member waited for and looked at (where people stand is never saved)
+//   6  adds the supporters' trust and the league table
 //
 // A save is migrated one version at a time when it is loaded. Versions that
 // cannot be brought forward are refused with a message a player can read.
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export class IncompatibleSave extends Error {
   constructor(message: string) {
@@ -43,6 +44,13 @@ const steps: Record<number, (save: Loose) => void> = {
   4: (save) => {
     save.usage = {};
     save.saveVersion = 5;
+  },
+  5: (save) => {
+    // Older weeks were played before anyone was watching: the supporters start where they would have, and stay quiet.
+    save.club.trust = 50;
+    save.club.said = [];
+    save.club.rivalSeed = 17;
+    save.saveVersion = 6;
   },
 };
 

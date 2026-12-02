@@ -128,6 +128,8 @@ export interface BallotView {
   expiresAtMs: number;
   /** Match clock (seconds) when the ballot opened. */
   openedClockSec: number;
+  /** Which way this would move the supporters and the bank. */
+  sway?: string[];
 }
 
 // ------------------------------------------------------------------- room
@@ -285,10 +287,24 @@ export interface FinanceView {
 }
 
 /** Something a member could put to the board right now, and why not if not. */
+/** What the board answers to, as everyone can see it. */
+export interface StandingView {
+  objective: string[];
+  supporters: { trust: number; mood: string; said: Array<{ delta: number; text: string }> };
+  bank: { cashK: number; targetK: number; ok: boolean; text: string };
+  /** The foot of the league table. `down` marks the relegation places. */
+  table: Array<{ pos: number; name: string; pts: number; us: boolean; down: boolean }>;
+  tableNote: string;
+  /** Once the week is over: what each judge says, and the headline. */
+  verdict: null | { headline: string; judges: Array<{ who: string; ok: boolean; text: string }> };
+}
+
 export interface ProposalView {
   actionId: ActionId;
   label: string;
   terms: string;
+  /** Which way this would move the supporters and the bank, if it passes. */
+  sway: string[];
   available: boolean;
   reason: string;
 }
@@ -437,6 +453,7 @@ export interface RoomView {
   visiting: EvidenceCard[];
   /** Who hears whom right now. */
   voice: VoiceView;
+  standing: StandingView;
   /** Moments from the last match that anyone can put back on the TV between matches. */
   replays: Array<{ clipId: string; clock: string; text: string }>;
   /** During a match: the notebook recruitment keeps. Null when there is no match on. */
@@ -509,6 +526,8 @@ export interface MatchStatic {
   endClockSec: number;
   home: TeamView;
   away: TeamView;
+  /** What the home end has painted on a bedsheet. */
+  banner?: string;
 }
 
 /**

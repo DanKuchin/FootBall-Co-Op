@@ -3,7 +3,7 @@ import { MAX_MEMBERS, money, type DealView, type PreferencesView, type TrainingI
 import { connection, type ConnState } from './connection';
 import { PixelAvatar } from './PixelAvatar';
 import { VoiceBar } from './room/VoiceBar';
-import { Minutes, ROLE_SHORT, Seats, mmss, roleHolder } from './parts';
+import { Minutes, ROLE_SHORT, Seats, Standing, mmss, roleHolder } from './parts';
 
 
 /** Set once this browser has seen the secretary's handover in the lobby. */
@@ -64,6 +64,7 @@ export function LobbyView({ state }: { state: ConnState }) {
 
       <aside className="side">
         <Seats members={room.members} youId={you.memberId} ballot={null} seats={MAX_MEMBERS} />
+        <Standing standing={room.standing} />
         {/* Before the clock starts is the time to find out whether everyone can hear everyone. */}
         <VoiceBar room={room} youId={you.memberId} bell={false} />
         <section className="panel">

@@ -537,5 +537,39 @@
     "unseenFeeK": 60,
     "until": "the end of the season",
     "pitch": "They will play him every week in the division below and pay all of his wages."
+  },
+  "standing": {
+    "trust": 50,
+    "bankTargetK": 4500,
+    "supporters": "Dot Akers",
+    "banker": "Ms Okafor",
+    "topPosition": 15,
+    "dropFrom": 18,
+    "table": [
+      {
+        "name": "Ashby Vale",
+        "pts": 36
+      },
+      {
+        "name": "Kingsmoor",
+        "pts": 34
+      },
+      {
+        "name": "Millfield",
+        "pts": 31
+      },
+      {
+        "name": "Thornaby",
+        "pts": 29
+      },
+      {
+        "name": "Port Elwin",
+        "pts": 28
+      },
+      {
+        "name": "Sedge Park",
+        "pts": 24
+      }
+    ]
   }
 }

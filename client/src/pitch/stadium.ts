@@ -117,7 +117,8 @@ export function paintStadium(proj: Projection, info: MatchStatic): HTMLCanvasEle
   }
 
   // Advertising boards between the stand and the pitch.
-  const boards = [info.home.name, 'THE BOARDROOM', 'CO-OP', 'EST 1899', info.home.name, 'UP THE ' + info.home.shortName, 'MATCHDAY'];
+  // One of them is a bedsheet the home end painted this week: it says what they think of the board.
+  const boards = [info.home.name, 'THE BOARDROOM', 'CO-OP', 'EST 1899', info.home.name, info.banner ?? 'UP THE ' + info.home.shortName, 'MATCHDAY'];
   const palettes: Array<[RGB, RGB]> = [
     [shade(home, 0.9), rgb('#efe6cf')],
     [rgb('#efe6cf'), rgb('#1b2233')],

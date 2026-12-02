@@ -8,6 +8,7 @@ import {
   type RoleId,
   type RoleView,
   type VoteChoice,
+  type StandingView,
 } from '@fc/shared';
 import { connection } from './connection';
 import { PixelAvatar } from './PixelAvatar';
@@ -38,6 +39,74 @@ function VoteBadge({ ballot, memberId }: { ballot: BallotView; memberId: string 
 
 /** The four chairs: who is here, what they run, and how they have voted. */
 const SEAT_WHERE: Record<string, string> = { table: 'at the table', tv: 'at the TV', recruitment: 'recruitment desk', tactics: 'tactics board', development: 'academy board', analysis: "analyst's desk" };
+
+/** Which way a proposal would move the supporters and the bank. Directions only. */
+export function Sway({ sway }: { sway?: string[] }) {
+  if (!sway?.length) return null;
+  return (
+    <p className="sway" data-testid="sway">
+      {sway.map((s) => (
+        <span key={s} className={s.includes('▼') && !s.includes('▲') ? 'down' : s.includes('▲') && !s.includes('▼') ? 'up' : ''}>
+          {s}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** What the board answers to: the table, the supporters and the bank. */
+export function Standing({ standing, compact = false }: { standing: StandingView; compact?: boolean }) {
+  const last = standing.supporters.said.at(-1);
+  const lit = Math.round(standing.supporters.trust / 10);
+  return (
+    <section className="panel standing" data-testid="standing">
+      <h3 className="plate">What you answer to</h3>
+      {!compact && (
+        <ol className="objective">
+          {standing.objective.map((o) => (
+            <li key={o}>{o}</li>
+          ))}
+        </ol>
+      )}
+      <div className="judge">
+        <p className="judge-name">
+          The supporters <em>{standing.supporters.mood}</em>
+        </p>
+        <div className="trust-bar" role="img" aria-label={`Supporters' trust ${standing.supporters.trust} out of 100`} data-testid="trust">
+          {Array.from({ length: 10 }, (_, i) => (
+            <i key={i} className={i < lit ? (standing.supporters.trust < 35 ? 'on low' : 'on') : ''} />
+          ))}
+        </div>
+        {last && (
+          <p className={`said ${last.delta < 0 ? 'down' : 'up'}`}>
+            {last.delta < 0 ? '▼' : '▲'} "{last.text}"
+          </p>
+        )}
+      </div>
+      <div className="judge">
+        <p className="judge-name">
+          The bank <em>{standing.bank.ok ? 'satisfied' : 'waiting for its money'}</em>
+        </p>
+        <p className="small">{standing.bank.text}</p>
+      </div>
+      <div className="judge">
+        <p className="judge-name">The table</p>
+        <table className="league">
+          <tbody>
+            {standing.table.map((r) => (
+              <tr key={r.name} className={`${r.us ? 'us' : ''}${r.down ? ' down' : ''}`}>
+                <td>{r.pos}</td>
+                <td>{r.name}</td>
+                <td>{r.pts}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="small">{standing.tableNote}</p>
+      </div>
+    </section>
+  );
+}
 
 export function Seats({ members, youId, ballot, seats = 4, where = false }: { members: MemberView[]; youId: string; ballot: BallotView | null; seats?: number; where?: boolean }) {
   const chairs: Array<MemberView | null> = Array.from({ length: seats }, (_, i) => members.find((m) => m.seat === i) ?? null);
@@ -144,6 +213,7 @@ export function VoteBar({
         </span>
       </div>
       {docked && <p className="vote-terms">{ballot.terms}</p>}
+      {docked && <Sway sway={ballot.sway} />}
       <div className="timer">
         <div style={{ width: `${(left / total) * 100}%` }} />
       </div>
@@ -162,6 +232,7 @@ export function BallotPaper({ ballot, members }: { ballot: BallotView; members: 
       <p className="paper-kicker">{open ? 'Formal vote' : 'Last vote'}</p>
       <h3>{ballot.label}</h3>
       <p className="terms">{ballot.terms}</p>
+      <Sway sway={ballot.sway} />
       <ul className="votes">
         {ballot.eligible.map((id) => {
           const m = members.find((x) => x.id === id);

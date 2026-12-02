@@ -26,8 +26,10 @@ export function openBallot(opts: {
   nowMs: number;
   durationMs?: number;
   clockSec: number;
+  sway?: string[];
 }): Ballot {
   return {
+    sway: opts.sway,
     id: opts.id,
     actionId: opts.actionId,
     label: opts.label,

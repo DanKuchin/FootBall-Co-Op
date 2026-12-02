@@ -1,6 +1,7 @@
 import { PITCH_LENGTH as L, PITCH_WIDTH as W, type MatchStatic } from '@fc/shared';
 import { Painter, hash2, mixRgb, rgb, shade, type RGB } from './painter';
-import { textWidth } from './pixelFont';
+import { pixelSafe, textWidth } from './pixelFont';
+import { pitchWords } from './words';
 import type { Projection } from './projection';
 
 // Paints everything that does not move: night sky, stands and crowd,
@@ -118,7 +119,8 @@ export function paintStadium(proj: Projection, info: MatchStatic): HTMLCanvasEle
 
   // Advertising boards between the stand and the pitch.
   // One of them is a bedsheet the home end painted this week: it says what they think of the board.
-  const boards = [info.home.name, 'THE BOARDROOM', 'CO-OP', 'EST 1899', info.home.name, info.banner ?? 'UP THE ' + info.home.shortName, 'MATCHDAY'];
+  const words = pitchWords();
+  const boards = [info.home.name, words.boards.boardroom, words.boards.coop, words.boards.est, info.home.name, info.banner ?? words.boards.upThe(info.home.shortName), words.boards.matchday];
   const palettes: Array<[RGB, RGB]> = [
     [shade(home, 0.9), rgb('#efe6cf')],
     [rgb('#efe6cf'), rgb('#1b2233')],
@@ -137,8 +139,8 @@ export function paintStadium(proj: Projection, info: MatchStatic): HTMLCanvasEle
     p.rect(x0, y1 - boardH, x1 - x0, boardH, bg);
     p.rect(x0, y1 - 1, x1 - x0, 1, shade(bg, 0.7));
     p.rect(x1, y1 - boardH, 1, boardH, rgb('#0b0f18'));
-    let text = label.toUpperCase();
-    while (text.length && textWidth(text) > x1 - x0 - 4) text = text.slice(0, -1);
+    let text = pixelSafe(label, 40);
+    while (text.length && textWidth(text) > x1 - x0 - 4) text = [...text].slice(0, -1).join('');
     if (boardH >= 7 && text) p.text(text, x0 + Math.floor((x1 - x0 - textWidth(text)) / 2), y1 - boardH + Math.floor((boardH - 5) / 2), ink);
   });
 
@@ -194,14 +196,18 @@ export function paintStadium(proj: Projection, info: MatchStatic): HTMLCanvasEle
 
   // Which way each side is attacking, on the apron in front of the near touchline.
   const apronY = Math.min(p.h - 7, Math.round(S(0, W + SURROUND_NEAR).y) + 3);
-  const homeText = `${info.home.shortName} ATTACK >>`;
-  const awayText = `<< ${info.away.shortName} ATTACK`;
-  const hx = Math.round(p.w * 0.25 - textWidth(homeText) / 2);
-  const ax = Math.round(p.w * 0.75 - textWidth(awayText) / 2);
+  // The arrows are drawn apart from the words, so they point the way of play in a right-to-left language too.
+  const homeText = pixelSafe(words.attack(info.home.shortName), 30);
+  const awayText = pixelSafe(words.attack(info.away.shortName), 30);
+  const arrow = textWidth('>>') + 4;
+  const hx = Math.round(p.w * 0.25 - (textWidth(homeText) + arrow) / 2);
+  const ax = Math.round(p.w * 0.75 - (textWidth(awayText) + arrow) / 2);
   p.rect(hx - 8, apronY, 5, 5, home);
   p.text(homeText, hx, apronY, rgb('#efe6cf'));
-  p.text(awayText, ax, apronY, rgb('#efe6cf'));
-  p.rect(ax + textWidth(awayText) + 3, apronY, 5, 5, away);
+  p.text('>>', hx + textWidth(homeText) + 4, apronY, rgb('#efe6cf'));
+  p.text('<<', ax, apronY, rgb('#efe6cf'));
+  p.text(awayText, ax + arrow, apronY, rgb('#efe6cf'));
+  p.rect(ax + arrow + textWidth(awayText) + 3, apronY, 5, 5, away);
 
   return p.finish();
 }

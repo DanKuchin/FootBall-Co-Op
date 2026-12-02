@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import type { MatchStatic } from '@fc/shared';
 import { connection } from '../connection';
 import { PitchScene, type PitchSceneOptions } from './PitchScene';
+import { pitchWords } from './words';
 
 /** Whole-number zoom keeps the pixel art crisp at any window size. */
 function fit(el: HTMLElement): { width: number; height: number; zoom: number } {
@@ -75,7 +76,7 @@ export default function PitchView({ info }: { info: MatchStatic }) {
       ref={host}
       className="pitch-canvas"
       role="img"
-      aria-label="Live match pitch. Click to point at a spot for the other board members."
+      aria-label={pitchWords().aria}
     />
   );
 }

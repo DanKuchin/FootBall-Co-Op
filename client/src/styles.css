@@ -1,3 +1,7 @@
+/* A pixel font that has Hebrew letters; Cyrillic comes with Pixelify Sans. Each face only loads for the script it covers. */
+@import '@fontsource/handjet/hebrew-500.css';
+@import '@fontsource/handjet/hebrew-700.css';
+
 /* The boardroom: wallpaper, walnut panels, brass plates, paper ballots and a
    television showing the match. Hard edges and flat shadows throughout so the
    interface belongs to the same world as the pixel-art pitch. */
@@ -19,8 +23,8 @@
   --led: #ffb52e;
   --yes: #4fc276;
   --no: #e8605a;
-  --display: 'Silkscreen', ui-monospace, Menlo, monospace;
-  --body: 'Pixelify Sans', system-ui, sans-serif;
+  --display: 'Silkscreen', 'Pixelify Sans', 'Handjet', ui-monospace, Menlo, monospace;
+  --body: 'Pixelify Sans', 'Handjet', system-ui, sans-serif;
   color-scheme: dark;
 }
 
@@ -143,7 +147,7 @@ kbd {
   background: rgba(0, 0, 0, 0.28);
   color: inherit;
   padding: 2px 5px 3px;
-  margin-right: 4px;
+  margin-inline-end: 4px;
 }
 
 .link {
@@ -346,7 +350,7 @@ input::placeholder {
 }
 
 .conn {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -470,7 +474,7 @@ input::placeholder {
   color: #6ee68a;
   text-shadow: 0 0 10px rgba(110, 230, 138, 0.4);
   min-width: 104px;
-  text-align: right;
+  text-align: end;
 }
 
 .led-clock.phase-pre,
@@ -528,7 +532,7 @@ input::placeholder {
 }
 
 .briefing {
-  text-align: left;
+  text-align: start;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -536,14 +540,14 @@ input::placeholder {
 }
 
 .briefing li {
-  padding-left: 18px;
+  padding-inline-start: 18px;
   position: relative;
 }
 
 .briefing li::before {
   content: '';
   position: absolute;
-  left: 2px;
+  inset-inline-start: 2px;
   top: 8px;
   width: 6px;
   height: 6px;
@@ -600,7 +604,7 @@ input::placeholder {
 
 .k-line {
   height: 14px;
-  border-left: 3px dashed #c7475c;
+  border-inline-start: 3px dashed #c7475c;
 }
 
 .k-ring {
@@ -655,7 +659,7 @@ input::placeholder {
 .vote-tag b {
   display: inline-block;
   min-width: 36px;
-  text-align: right;
+  text-align: end;
   font-weight: 700;
 }
 
@@ -693,13 +697,13 @@ input::placeholder {
 }
 
 .need {
-  margin-left: 4px;
+  margin-inline-start: 4px;
   font-size: 15px;
   color: var(--muted);
 }
 
 .vote-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -931,7 +935,7 @@ input::placeholder {
 .paper-result {
   font-weight: 600;
   line-height: 1.25;
-  padding-right: 96px;
+  padding-inline-end: 96px;
 }
 
 .votes {
@@ -968,7 +972,7 @@ input::placeholder {
 
 .stamp {
   position: absolute;
-  right: 12px;
+  inset-inline-end: 12px;
   bottom: 12px;
   font: 700 16px/1 var(--display);
   text-transform: uppercase;
@@ -1292,14 +1296,14 @@ input::placeholder {
 }
 
 .report li {
-  padding-left: 14px;
+  padding-inline-start: 14px;
   position: relative;
 }
 
 .report li::before {
   content: '';
   position: absolute;
-  left: 1px;
+  inset-inline-start: 1px;
   top: 8px;
   width: 5px;
   height: 5px;
@@ -1383,7 +1387,7 @@ input::placeholder {
 .shirt-no {
   font: 400 16px/1 var(--display);
   color: var(--brass);
-  text-align: right;
+  text-align: end;
 }
 
 .lineup-name {
@@ -1410,12 +1414,12 @@ input::placeholder {
   display: flex;
   flex-direction: column;
   line-height: 1.2;
-  padding-left: 10px;
-  border-left: 4px solid var(--yes);
+  padding-inline-start: 10px;
+  border-inline-start: 4px solid var(--yes);
 }
 
 .decisions li.no {
-  border-left-color: var(--no);
+  border-inline-start-color: var(--no);
 }
 
 .decisions span {
@@ -1432,7 +1436,7 @@ input::placeholder {
 }
 
 .consequences {
-  text-align: left;
+  text-align: start;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1459,7 +1463,7 @@ input::placeholder {
 }
 
 .numbers td:first-child {
-  text-align: left;
+  text-align: start;
   color: #c6ccd8;
 }
 
@@ -1539,7 +1543,7 @@ p.intro {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 18px;
-  text-align: left;
+  text-align: start;
   max-width: 900px;
   width: 100%;
 }
@@ -1558,14 +1562,14 @@ p.intro {
 }
 
 .happened li {
-  padding-left: 14px;
+  padding-inline-start: 14px;
   position: relative;
 }
 
 .happened li::before {
   content: '';
   position: absolute;
-  left: 2px;
+  inset-inline-start: 2px;
   top: 8px;
   width: 5px;
   height: 5px;
@@ -1598,7 +1602,7 @@ p.intro {
 
 .clip-tag {
   position: absolute;
-  left: 8px;
+  inset-inline-start: 8px;
   bottom: 8px;
   background: rgba(11, 13, 18, 0.9);
   border: 2px solid var(--brass);
@@ -1653,7 +1657,7 @@ select {
 }
 
 .before {
-  text-align: left;
+  text-align: start;
   max-width: 900px;
   width: 100%;
 }
@@ -1804,7 +1808,7 @@ select {
 .mic.muted::after {
   content: '';
   position: absolute;
-  left: -3px;
+  inset-inline-start: -3px;
   top: 4px;
   width: 13px;
   height: 2px;
@@ -1867,11 +1871,11 @@ select {
 }
 
 .clip-btn {
-  text-align: left;
+  text-align: start;
 }
 
 .where-list {
-  padding-left: 18px;
+  padding-inline-start: 18px;
   color: var(--cream);
 }
 
@@ -1881,7 +1885,7 @@ select {
 }
 
 .seats .mic {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 @media (max-width: 1240px) {
@@ -1969,7 +1973,7 @@ select {
 /* ------------------------------------------------------------- standing */
 
 .standing .objective {
-  padding-left: 20px;
+  padding-inline-start: 20px;
   color: var(--cream);
   margin-bottom: 6px;
 }
@@ -1991,7 +1995,7 @@ select {
   text-transform: none;
   font-style: normal;
   color: var(--cream);
-  margin-left: 6px;
+  margin-inline-start: 6px;
 }
 
 .trust-bar {
@@ -2041,7 +2045,7 @@ select {
 .league td:first-child,
 .league td:last-child {
   width: 2.2em;
-  text-align: right;
+  text-align: end;
 }
 
 .league tr.us td {
@@ -2071,15 +2075,15 @@ select {
   padding: 0 6px;
   background: rgba(11, 13, 18, 0.55);
   color: var(--cream);
-  border-left: 3px solid var(--muted);
+  border-inline-start: 3px solid var(--muted);
 }
 
 .sway span.down {
-  border-left-color: var(--no);
+  border-inline-start-color: var(--no);
 }
 
 .sway span.up {
-  border-left-color: var(--yes);
+  border-inline-start-color: var(--yes);
 }
 
 .paper .sway span {
@@ -2103,12 +2107,12 @@ select {
 .judges li {
   display: flex;
   flex-direction: column;
-  padding-left: 10px;
-  border-left: 5px solid var(--yes);
+  padding-inline-start: 10px;
+  border-inline-start: 5px solid var(--yes);
 }
 
 .judges li.bad {
-  border-left-color: var(--no);
+  border-inline-start-color: var(--no);
 }
 
 /* How to take the match: three picks, the most picked one lit. */
@@ -2149,7 +2153,8 @@ select {
   border-color: #1c1410;
 }
 .watch.compact {
-  margin: 0 0 0 auto;
+  margin: 0;
+  margin-inline-start: auto;
 }
 .watch.compact .watch-row {
   gap: 4px;
@@ -2206,4 +2211,31 @@ details[open] > summary.judge-name::after {
 }
 .objective li {
   margin: 0;
+}
+
+/* Hebrew: right to left, and its letters set a little larger so they weigh the same as the Latin pixel faces. */
+:root[lang='he'] {
+  --display: 'Handjet', 'Silkscreen', ui-monospace, monospace;
+  --body: 'Handjet', 'Pixelify Sans', system-ui, sans-serif;
+  font-weight: 500;
+}
+:root[lang='he'] .plate,
+:root[lang='he'] .eyebrow,
+:root[lang='he'] h2,
+:root[lang='he'] h3,
+:root[lang='he'] h4 {
+  letter-spacing: 0;
+  font-weight: 700;
+}
+/* The pitch, the scoreboard clock and the boardroom drawing are pictures: they do not mirror. */
+:root[dir='rtl'] .pitch-canvas,
+:root[dir='rtl'] .room-stage canvas,
+:root[dir='rtl'] .led-clock,
+:root[dir='rtl'] .led-score {
+  direction: ltr;
+}
+/* Russian words run longer than English ones: let plates and buttons wrap rather than clip. */
+:root[lang='ru'] .plate,
+:root[lang='ru'] .btn {
+  letter-spacing: 0;
 }

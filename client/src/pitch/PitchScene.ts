@@ -1,7 +1,5 @@
 import Phaser from 'phaser';
 import {
-  BUILDUP_LABEL,
-  LINE_HEIGHT_LABEL,
   PITCH_LENGTH as L,
   PITCH_WIDTH as W,
   type CalloutView,
@@ -11,6 +9,7 @@ import {
 } from '@fc/shared';
 import { seatColorNumber } from '../seats';
 import { pixelSafe, plotText, textWidth } from './pixelFont';
+import { pitchWords } from './words';
 import { makeProjection, type Projection } from './projection';
 import { SPRITE_H, makeBallTexture, makePlayerTextures, playerTextureKey } from './sprites';
 import { paintStadium } from './stadium';
@@ -164,8 +163,8 @@ export class PitchScene extends Phaser.Scene {
       if (shape) this.ghost = { x: this.lineX, startMs: this.time.now };
       this.banners.push({
         lines: [
-          { text: shape ? LINE_HEIGHT_LABEL[frame.lineHeight] : BUILDUP_LABEL[frame.buildup], scale: 3, color: GOLD },
-          { text: 'INSTRUCTION SENT TO THE PLAYERS', scale: 1, color: CREAM },
+          { text: pixelSafe(shape ? pitchWords().line[frame.lineHeight] : pitchWords().buildup[frame.buildup], 40), scale: 3, color: GOLD },
+          { text: pitchWords().instructionSent, scale: 1, color: CREAM },
         ],
         startMs: this.time.now,
         durMs: 3200,
@@ -218,7 +217,7 @@ export class PitchScene extends Phaser.Scene {
     if (c.kind === 'goal') {
       this.banners.push({
         lines: [
-          { text: 'GOAL!', scale: 5, color: GOLD },
+          { text: pitchWords().goal, scale: 5, color: GOLD },
           { text: `${name}  ${team.shortName}`, scale: 2, color: CREAM },
         ],
         startMs: this.time.now,
@@ -232,7 +231,7 @@ export class PitchScene extends Phaser.Scene {
     const at = this.proj.toScreen(goalX + (goalX ? -9 : 9), W / 2, 5);
     this.banners.push({
       lines: [
-        { text: { save: 'SAVED', parry: 'PUSHED AWAY', post: 'OFF THE POST', blocked: 'BLOCKED', wide: 'OFF TARGET' }[c.kind] ?? 'OFF TARGET', scale: 2, color: CREAM },
+        { text: pitchWords().shot[c.kind as 'save'] ?? pitchWords().shot.wide, scale: 2, color: CREAM },
         { text: name, scale: 1, color: CREAM },
       ],
       startMs: this.time.now,
